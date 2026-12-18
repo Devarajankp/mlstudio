@@ -1,4 +1,9 @@
 # Changelog
+## 1.2.5 – 2026-12-18
+- Windows app: starts with Windows **quietly in the tray** (no window). Scroll Lock / the tray icon switch typing on; open the editor from the tray when you need it. Toggle in Settings → *Start with Windows*.
+- Fixed: the side rulers no longer run past the end of the paper.
+- New **About** button at the top right. When a newer version exists it turns amber with an *Update x.y.z* badge; the About window explains how to get it.
+- New **Kalkandam library** in *Get fonts online*: search 700+ Malayalam fonts (Unicode, ML-TT, MLW-TT), see a live sample in each font and install it. Browser: remembered until site data is cleared. Windows app: also installed into Windows for your user and remembered by the app.
 ## 1.2.4 – 2026-11-22
 - Fixed: fonts you added now show in the font list straight after the app starts (no need to open *My fonts* first).
 - Font list now starts with *Recently used*, and has **＋ Add font…** and **⬇ Get fonts online…** buttons.

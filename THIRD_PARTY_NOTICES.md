@@ -56,3 +56,6 @@ Raghu Malayalam Sans (data-licence unclear). Users can add their own copies in t
 ## Fonts offered by "Get fonts online" (not bundled)
 Downloaded by the user's own device from the public Google Fonts repository (github.com/google/fonts) under the SIL Open Font License 1.1:
 Chilanka, Gayathri, Manjari (Swathanthra Malayalam Computing); Anek Malayalam, Baloo Chettan 2, Arima (Ek Type); Noto Sans / Noto Serif Malayalam (Google, Noto Project).
+
+## Kalkandam (kalkandam.in)
+Optional online font library, queried at the user's request. Code MIT, © Alwin John (Dexters-Hub). Fonts remain the property of their owners under their own licences.

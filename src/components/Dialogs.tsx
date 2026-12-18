@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
 import { Trash2, Upload } from 'lucide-react';
 import type { KeyboardMode } from '../utils/keyboardLayouts';
@@ -10,9 +10,12 @@ import { FONTS } from '../lib/fonts';
 import { SYMBOL_SETS, cpLabel, findSymbols } from '../lib/symbols';
 import { addCustomFont, probeFont, removeCustomFont, type Probe } from '../lib/customFonts';
 import { ONLINE_FONTS, MORE_FONT_SITES, type OnlineFont } from '../data/onlineFonts';
+import { downloadFont, loadPreview, searchKalkandam, seriesOf, type KFont } from '../lib/kalkandam';
+import { unicodeToLegacy } from '../lib/legacy';
 import type { Series } from '../lib/legacy';
 import { FORMATS, formatInfo, type Format, type SaveOptions } from '../export/files';
 import { insertPlain } from '../editor/fontCommands';
+import { checkForUpdate, getUpdate, subscribeUpdate } from '../lib/updates';
 import { APP_NAME, APP_VERSION, BUILD_DATE, REPO_URL, RELEASES_URL, desktop, isNewer, latestVersion, IS_DESKTOP } from '../lib/app';
 
 export type DialogName = 'symbols' | 'link' | 'bookmark' | 'headerfooter' | 'pagenum' | 'datetime' | 'pagesetup' | 'paragraph' | 'properties' | 'saveas' | 'fonts' | 'onlinefonts' | 'picture' | 'picfmt' | 'about';
@@ -357,11 +360,13 @@ const SHORTCUTS: Array<[string, string]> = [
 
 const AboutDialog: React.FC<HostProps> = ({ close }) => {
   const [msg, setMsg] = useState('');
+  const upd = useSyncExternalStore(subscribeUpdate, getUpdate);
   const check = async () => {
     setMsg('Checking…');
     const d = desktop();
-    if (d) return setMsg(await d.checkUpdate());
+    if (d) { const m = await d.checkUpdate(); void checkForUpdate(); return setMsg(m); }
     const l = await latestVersion();
+    void checkForUpdate();
     if (!l) return setMsg('Could not reach the update list (are you offline?).');
     setMsg(isNewer(l.version) ? `Version ${l.version} is available — reload this page to get it.` : `You have the latest version (${APP_VERSION}).`);
   };
@@ -375,11 +380,18 @@ const AboutDialog: React.FC<HostProps> = ({ close }) => {
         <div>
           <h2>{APP_NAME} <small>മലയാളം സ്റ്റുഡിയോ</small></h2>
           <p>Version <b>{APP_VERSION}</b> · built {BUILD_DATE} · {IS_DESKTOP ? 'Windows app' : 'web app'}</p>
+          <p>Made by <b>Devarajan K P</b> · MIT licence</p>
           <p className="msx-about-links">
             {REPO_URL && <>{link(REPO_URL, 'Source on GitHub')} · {link(RELEASES_URL, 'Download the Windows app')} · {link(`${REPO_URL}/issues`, 'Report a problem')}</>}
           </p>
         </div>
       </div>
+      {upd && (
+        <div className="msx-updatebanner" role="status">
+          <b>✨ New version {upd.version} is available.</b>{' '}
+          {upd.kind === 'app' ? <>{link(upd.url || RELEASES_URL, 'Download the new Windows app')}</> : <Btn onClick={() => window.location.reload()}>Reload to update</Btn>}
+        </div>
+      )}
       <div className="msx-row"><Btn onClick={check}>Check for updates</Btn><span role="status" className="msx-hint">{msg}</span></div>
       <h3 className="msx-about-h">Keyboard shortcuts</h3>
       <table className="msx-about-table"><tbody>{SHORTCUTS.map(([k, v]) => <tr key={k}><th scope="row"><kbd>{k}</kbd></th><td>{v}</td></tr>)}</tbody></table>
@@ -508,7 +520,36 @@ const FontsDialog: React.FC<HostProps> = ({ close, toast }) => {
 
 /* ------------------------------------------------------------------ get fonts online */
 
+const SAMPLE_ML_TEXT = 'മലയാളം ടൈപ്പിംഗ് 123';
+
+/** One row of the Kalkandam library: live sample in the font itself + Install button. */
+const KalkandamRow: React.FC<{ f: KFont; installed: boolean; busy: boolean; onInstall(f: KFont): void }> = ({ f, installed, busy, onInstall }) => {
+  const [fam, setFam] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const series = seriesOf(f)!;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver((en) => {
+      if (en[0].isIntersecting) { io.disconnect(); loadPreview(f).then(setFam); }
+    }, { rootMargin: '120px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [f]);
+  const sample = series === 'unicode' ? SAMPLE_ML_TEXT : unicodeToLegacy(SAMPLE_ML_TEXT, series);
+  return (
+    <div ref={ref} className="msx-listrow msx-kk-row">
+      <div>
+        <b>{f.name}</b> <small>{series === 'unicode' ? 'Unicode' : series === 'ml' ? 'ML-TT' : 'MLW-TT'} · {f.license || 'licence: check owner'}{f.owner ? ` · ${f.owner}` : ''}</small>
+        <div className="msx-kk-sample" style={{ fontFamily: fam ? `"${fam}"` : 'inherit', opacity: fam ? 1 : 0.4 }}>{fam ? sample : 'loading sample…'}</div>
+      </div>
+      <Btn disabled={busy || installed} onClick={() => onInstall(f)}>{installed ? '✓ Installed' : busy ? 'Installing…' : 'Install'}</Btn>
+    </div>
+  );
+};
+
 const OnlineFontsDialog: React.FC<HostProps> = ({ close, toast }) => {
+  const [tab, setTab] = useState<'picks' | 'kk'>('picks');
   const [state, setState] = useState<Record<string, 'busy' | 'done' | 'error'>>({});
   const have = (family: string) => FONTS.some((f) => f.custom && f.family.toLowerCase() === family.toLowerCase());
   const install = async (f: OnlineFont) => {
@@ -518,7 +559,6 @@ const OnlineFontsDialog: React.FC<HostProps> = ({ close, toast }) => {
       if (!r.ok) throw new Error(String(r.status));
       const bytes = await r.arrayBuffer();
       const probe = await probeFont(bytes, f.family);
-      // keep the name from our list so it matches what the person clicked
       await addCustomFont(bytes, { ...probe, family: f.family }, { label: f.label, series: 'unicode', handwriting: false });
       setState((s) => ({ ...s, [f.family]: 'done' }));
       toast(`${f.label} installed`);
@@ -527,26 +567,99 @@ const OnlineFontsDialog: React.FC<HostProps> = ({ close, toast }) => {
       toast(`Could not download ${f.label}. Check your internet connection and try again.`);
     }
   };
+
+  /* ---- Kalkandam library */
+  const [q, setQ] = useState('');
+  const [enc, setEnc] = useState('unicode');
+  const [list, setList] = useState<KFont[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const [kst, setKst] = useState<Record<string, 'busy' | 'done'>>({});
+  useEffect(() => {
+    if (tab !== 'kk') return;
+    let live = true;
+    setLoading(true);
+    setErr('');
+    const t = setTimeout(() => {
+      searchKalkandam(q, enc)
+        .then((r) => { if (live) { setList(r.fonts); setTotal(r.total); } })
+        .catch(() => { if (live) setErr('Could not reach kalkandam.in. Check your internet connection, or try again later.'); })
+        .finally(() => { if (live) setLoading(false); });
+    }, 350);
+    return () => { live = false; clearTimeout(t); };
+  }, [tab, q, enc]);
+  const installK = async (f: KFont) => {
+    const series = seriesOf(f);
+    if (!series) return;
+    setKst((s) => ({ ...s, [f.id]: 'busy' }));
+    try {
+      const { bytes, url } = await downloadFont(f);
+      const probe = await probeFont(bytes, f.name);
+      const family = f.css_family || f.family || probe.family;
+      await addCustomFont(bytes, { ...probe, family, weight: f.weight ?? probe.weight, style: f.italic ? 'italic' : probe.style, hasMalayalam: series === 'unicode' }, { label: f.name, series, handwriting: false });
+      // Windows app: also install the font for this Windows user so Word etc. can use it; the app remembers it as well
+      const d = desktop();
+      if (d?.installFont && /\.(ttf|otf)(\?|$)/i.test(url)) {
+        const file = `${family.replace(/\s+/g, '')}-${(f.style || 'Regular').replace(/\s+/g, '')}${/\.otf/i.test(url) ? '.otf' : '.ttf'}`;
+        await d.installFont(file, bytes).catch(() => false);
+      }
+      setKst((s) => ({ ...s, [f.id]: 'done' }));
+      toast(`${f.name} installed`);
+    } catch {
+      setKst((s) => { const n = { ...s }; delete n[f.id]; return n; });
+      toast(`Could not install ${f.name}. Check your internet connection and try again.`);
+    }
+  };
+
   return (
-    <Dialog title="Get fonts online" onClose={close} width={620} footer={<Btn primary onClick={close}>Done</Btn>}>
-      <p className="msx-hint">Free fonts under the SIL Open Font License. Pressing Install downloads the font straight from its public source to this computer; it then shows in the font list and is remembered.</p>
-      <div className="msx-list">
-        {ONLINE_FONTS.map((f) => {
-          const st = have(f.family) ? 'done' : state[f.family];
-          return (
-            <div key={f.family} className="msx-listrow">
-              <span style={{ fontFamily: st === 'done' ? `"${f.family}"` : 'inherit' }}><b>{f.label}</b> <small>{f.note} · {f.author} · {f.license}</small></span>
-              <Btn disabled={st === 'busy' || st === 'done'} onClick={() => install(f)}>{st === 'done' ? '✓ Installed' : st === 'busy' ? 'Installing…' : st === 'error' ? 'Retry' : 'Install'}</Btn>
-            </div>
-          );
-        })}
+    <Dialog title="Get fonts online" onClose={close} width={680} footer={<Btn primary onClick={close}>Done</Btn>}>
+      <div className="msx-row" role="tablist">
+        <Btn role="tab" aria-selected={tab === 'picks'} className={tab === 'picks' ? 'is-primary' : ''} onClick={() => setTab('picks')}>Quick picks</Btn>
+        <Btn role="tab" aria-selected={tab === 'kk'} className={tab === 'kk' ? 'is-primary' : ''} onClick={() => setTab('kk')}>Kalkandam library (700+)</Btn>
       </div>
-      <hr />
-      <b>More free Malayalam fonts</b>
-      <p className="msx-hint">Download from these sites, then add the file with <i>＋ Add font…</i> (Home → font list). Check each font's licence before commercial use.</p>
-      <div className="msx-row">
-        {MORE_FONT_SITES.map((s) => <a key={s.url} className="msx-btn" href={s.url} target="_blank" rel="noreferrer">{s.label} ↗</a>)}
-      </div>
+      {tab === 'picks' ? (
+        <>
+          <p className="msx-hint">Free fonts under the SIL Open Font License. Install downloads the font straight from its public source; it then shows in the font list and is remembered.</p>
+          <div className="msx-list">
+            {ONLINE_FONTS.map((f) => {
+              const st = have(f.family) ? 'done' : state[f.family];
+              return (
+                <div key={f.family} className="msx-listrow">
+                  <span style={{ fontFamily: st === 'done' ? `"${f.family}"` : 'inherit' }}><b>{f.label}</b> <small>{f.note} · {f.author} · {f.license}</small></span>
+                  <Btn disabled={st === 'busy' || st === 'done'} onClick={() => install(f)}>{st === 'done' ? '✓ Installed' : st === 'busy' ? 'Installing…' : st === 'error' ? 'Retry' : 'Install'}</Btn>
+                </div>
+              );
+            })}
+          </div>
+          <hr />
+          <b>More free Malayalam fonts</b>
+          <div className="msx-row">
+            {MORE_FONT_SITES.map((s) => <a key={s.url} className="msx-btn" href={s.url} target="_blank" rel="noreferrer">{s.label} ↗</a>)}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="msx-row">
+            <input className="msx-input" style={{ flex: 1 }} autoFocus placeholder="Search fonts (e.g. Anek, Chilanka, Karthika)…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select className="msx-select" value={enc} onChange={(e) => setEnc(e.target.value)} aria-label="Font type">
+              <option value="unicode">Unicode</option>
+              <option value="ml">ML-TT (legacy)</option>
+              <option value="fml">MLW-TT / FML (legacy)</option>
+            </select>
+          </div>
+          <p className="msx-hint">
+            {loading ? 'Loading…' : err ? err : `Showing ${list.length} of ${total} fonts.`} The sample line is drawn in the font itself. In the Windows app, installed fonts are also added to Windows and remembered by the app; in the browser they are remembered until you clear this site's data.
+          </p>
+          <div className="msx-list msx-kk-list">
+            {list.map((f) => <KalkandamRow key={f.id} f={f} installed={kst[f.id] === 'done' || have(f.css_family || f.family)} busy={kst[f.id] === 'busy'} onInstall={installK} />)}
+            {!loading && !err && !list.length && <div className="msx-empty">No fonts match.</div>}
+          </div>
+          <p className="msx-hint msx-kk-note">
+            <b>Copyright:</b> every font belongs to its respective owner and keeps its own licence (shown next to its name). The fonts are listed, hosted and served by <a href="https://kalkandam.in" target="_blank" rel="noreferrer">kalkandam.in</a>, which is responsible for them — not Malayalam Studio, which only fetches the font you choose and stores a copy on your device. Please check a font's licence before using it commercially.
+          </p>
+        </>
+      )}
     </Dialog>
   );
 };

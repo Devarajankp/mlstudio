@@ -16,6 +16,10 @@ export interface DesktopBridge {
   onMaximized(cb: (m: boolean) => void): void;
   checkUpdate(): Promise<string>;
   openExternal(url: string): void;
+  /** download a file / web page through the app (only a few trusted font hosts are allowed) */
+  fetchBytes?(url: string): Promise<ArrayBuffer>;
+  /** put a downloaded font into Windows for the current user */
+  installFont?(fileName: string, bytes: ArrayBuffer): Promise<boolean>;
 }
 export const desktop = (): DesktopBridge | undefined => (window as unknown as { mlDesktop?: DesktopBridge }).mlDesktop;
 export const IS_DESKTOP = !!desktop() || /Electron\//.test(navigator.userAgent);

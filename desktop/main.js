@@ -216,13 +216,18 @@ function refresh() {
     { label: 'Install / repair Malayalam fonts', click: guard(() => fontsFlow(true)) },
     { label: 'Check for web updates', click: guard(async () => { const m = await checkUpdate(); osd('info', 'Update check', m); }) },
     { type: 'separator' },
-    { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: guard((i) => app.setLoginItemSettings({ openAtLogin: i.checked })) },
+    { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: guard((i) => setStartup(i.checked)) },
     check('Keep running in the tray when the window is closed', 'keepInTray'),
     check('Show on-screen message when switching', 'osd'),
     { type: 'separator' },
     { label: 'Quit Malayalam Studio', click: guard(() => { quitting = true; app.quit(); }) },
   ]));
 }
+
+/* ------------------------------------------------------------------ start with Windows (quietly) */
+// At Windows start-up the app only goes to the tray (no window). Scroll Lock / the tray icon switch typing on when needed.
+function setStartup(on) { app.setLoginItemSettings({ openAtLogin: !!on, args: on ? ['--hidden'] : [] }); }
+const launchedHidden = () => process.argv.includes('--hidden') || (() => { try { return !!app.getLoginItemSettings().wasOpenedAtLogin; } catch { return false; } })();
 
 /* ------------------------------------------------------------------ windows */
 function openStudio() {
@@ -257,13 +262,38 @@ ipcMain.on('app:open-external', (_e, u) => { if (/^https?:\/\//.test(u)) shell.o
 ipcMain.handle('settings:get', () => ({ cfg: { ...cfg, startup: app.getLoginItemSettings().openAtLogin }, layouts: LAYOUTS, outputs: OUTPUTS, keys: Object.keys(KEYS) }));
 ipcMain.handle('settings:set', guard((_e, patch) => {
   for (const [k, v] of Object.entries(patch)) {
-    if (k === 'startup') app.setLoginItemSettings({ openAtLogin: !!v });
+    if (k === 'startup') setStartup(!!v);
     else if (k === 'enabled') { if (!!v !== cfg.enabled) toggle(); }
     else if (k in cfg) cfg[k] = v;
   }
   save(); applyCfg(); refresh();
 }));
 ipcMain.handle('fonts:install', () => fontsFlow(false, true));
+// downloads for the font library: only these hosts, https only, 40 MB max
+const FETCH_HOSTS = new Set(['kalkandam.in', 'www.kalkandam.in', 'raw.githubusercontent.com']);
+ipcMain.handle('net:bytes', async (_e, u) => {
+  const url = new URL(String(u));
+  if (url.protocol !== 'https:' || !FETCH_HOSTS.has(url.hostname)) throw new Error('This address is not allowed');
+  const r = await net.fetch(url.toString());
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 40 * 1024 * 1024) throw new Error('File is too large');
+  return buf;
+});
+// install one downloaded font for this Windows user (no Administrator needed) – the app remembers it too
+ipcMain.handle('fonts:install-file', guard(async (_e, fileName, bytes) => {
+  const name = path.basename(String(fileName)).replace(/[^\w .()\-]/g, '_');
+  if (!/\.(ttf|otf)$/i.test(name)) return false;
+  fs.mkdirSync(userFonts(), { recursive: true });
+  const dest = path.join(userFonts(), name);
+  fs.writeFileSync(dest, Buffer.from(bytes));
+  const kind = /\.otf$/i.test(name) ? 'OpenType' : 'TrueType';
+  const lines = ['Windows Registry Editor Version 5.00', '', '[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts]', `"${name.replace(/\.[^.]+$/, '')} (${kind})"="${dest.replace(/\\/g, '\\\\')}"`];
+  const reg = path.join(os.tmpdir(), 'mlstudio-font-one.reg');
+  fs.writeFileSync(reg, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(lines.join('\r\n') + '\r\n', 'utf16le')]));
+  try { win.addFont(dest); } catch { /* ignore */ }
+  return new Promise((res) => execFile('reg', ['import', reg], { windowsHide: true }, (err) => res(!err)));
+}));
 ipcMain.handle('update:check', () => checkUpdate());
 
 /* ------------------------------------------------------------------ fonts */
@@ -371,13 +401,18 @@ app.whenReady().then(() => {
   tray.on('click', () => guard(openStudio)());
   applyCfg();
   refresh();
-  openStudio();
+  const quiet = launchedHidden();
+  // first run: start with Windows, in the background; existing installs get the quiet start-up flag
+  if (!cfg.startupAsked) { cfg.startupAsked = true; save(); setStartup(true); }
+  else if (app.getLoginItemSettings().openAtLogin) setStartup(true);
+  if (!quiet) openStudio();
   try {
     win.installHooks({ onKey: guard(onKey), onMouseDown: guard(() => { engine.reset(); resetManglish(); }) });
     let fg = win.foreground();
     setInterval(guard(() => { const f = win.foreground(); if (f !== fg) { fg = f; engine.reset(); resetManglish(); } }), 250);
   } catch (e) { log('Typing hook unavailable', e); }
   syncLed();
+  if (quiet) setTimeout(guard(() => osd('info', 'Malayalam Studio is running', `Press ${cfg.toggleKey} to type Malayalam anywhere`)), 2500);
   if (!cfg.fontsAsked) { cfg.fontsAsked = true; save(); setTimeout(guard(() => fontsFlow(false)), 1500); }
   if (cfg.webUrl) { setTimeout(guard(checkUpdate), 8000); setInterval(guard(checkUpdate), 6 * 3600 * 1000); }
   app.on('second-instance', () => guard(openStudio)());

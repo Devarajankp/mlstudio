@@ -9,4 +9,6 @@ contextBridge.exposeInMainWorld('mlDesktop', {
   onMaximized: (cb) => ipcRenderer.on('win:max', (_e, m) => cb(!!m)),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   openExternal: (u) => ipcRenderer.send('app:open-external', String(u)),
+  fetchBytes: (u) => ipcRenderer.invoke('net:bytes', String(u)),
+  installFont: (name, bytes) => ipcRenderer.invoke('fonts:install-file', String(name), bytes),
 });

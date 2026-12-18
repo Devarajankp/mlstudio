@@ -272,9 +272,11 @@ export const EditorPage: React.FC<Props> = ({ editor, mode, onMode, layout, onLa
   };
 
   const modeInfo = KEYBOARD_MODES.find((x) => x.id === mode)!;
+  // the sheet is always a whole number of pages tall, so the side rulers end exactly where the paper ends
+  const sheetH = Math.max(pageH, m.top + pages * contentH + m.bottom);
   const pageCSS = {
     width: pageW,
-    minHeight: pageH,
+    minHeight: sheetH,
     padding: `${m.top}px ${m.right}px ${m.bottom}px ${m.left}px`,
     ['--msx-content-h' as string]: `${contentH}px`,
   } as React.CSSProperties;
@@ -347,7 +349,7 @@ export const EditorPage: React.FC<Props> = ({ editor, mode, onMode, layout, onLa
             </div>
             <ObjectFrame editor={editor} pageRef={pageRef} />
             {view.ruler && (['left', 'right'] as const).map((side) => (
-              <VRuler key={side} side={side} height={Math.max(pageH, m.top + pages * contentH + m.bottom)} pages={pages} contentH={contentH} margins={{ top: m.top, bottom: m.bottom }} onMargins={(mm) => onLayout({ ...layout, margins: { ...m, ...mm } })} unit={view.unit ?? 'cm'} />
+              <VRuler key={side} side={side} height={sheetH} pages={pages} contentH={contentH} margins={{ top: m.top, bottom: m.bottom }} onMargins={(mm) => onLayout({ ...layout, margins: { ...m, ...mm } })} unit={view.unit ?? 'cm'} />
             ))}
           </div>
           {view.ruler && (

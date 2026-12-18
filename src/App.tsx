@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { useEditor } from '@tiptap/react';
-import { BookOpen, FileText, Languages, Minus, Plus, Save, Square, Copy, X } from 'lucide-react';
+import { BookOpen, FileText, Info, Languages, Minus, Plus, Save, Square, Copy, X } from 'lucide-react';
+import { checkForUpdate, getUpdate, subscribeUpdate } from './lib/updates';
 import { AppMenu } from './components/AppMenu';
 import { applyUi, loadUi, saveUi, type UiPrefs } from './lib/appearance';
 import { desktop } from './lib/app';
@@ -166,6 +167,12 @@ export default function App() {
     if (IS_DESKTOP) persistRef.current();
   }, [layout, meta, title, fmt, tabs, activeId]);
   useEffect(() => writeJson(SAVE_KEY, { fmt, opts: { ...saveOpts, pdf: { ...saveOpts.pdf, userPassword: '', ownerPassword: '' } } }), [fmt, saveOpts]);
+  const update = useSyncExternalStore(subscribeUpdate, getUpdate);
+  useEffect(() => {
+    const t = setTimeout(() => { void checkForUpdate(); }, 4000);
+    const iv = setInterval(() => { void checkForUpdate(); }, 6 * 3600 * 1000);
+    return () => { clearTimeout(t); clearInterval(iv); };
+  }, []);
   useEffect(() => {
     loadCustomFonts().then(() => setFontTick((n) => n + 1)).catch(() => undefined);
   }, []);
@@ -617,6 +624,10 @@ export default function App() {
           {FORMATS.map((f) => <option key={f.id} value={f.id}>{f.ext}</option>)}
         </select>
         <button type="button" className="msx-savebtn" onClick={() => actions.save()} title="Save to your computer (Ctrl+S)"><Save size={13} /> <span className="msx-nav-label">Save</span></button>
+        <button type="button" className={`msx-aboutbtn${update ? ' has-update' : ''}`} onClick={() => setDialog('about')} title={update ? `New version ${update.version} is available — click for details` : 'About Malayalam Studio (version, updates, shortcuts)'}>
+          <Info size={14} /> <span className="msx-nav-label">About</span>
+          {update && <span className="msx-updatepill">Update {update.version}</span>}
+        </button>
         <AppMenu prefs={ui} onPrefs={setUi} dark={view.dark} onDark={(d) => setView((v) => ({ ...v, dark: d }))} speaking={speaking} onSpeak={toggleSpeak} onAbout={() => setDialog('about')} />
         {desktop() && (
           <div className="msx-winctl">

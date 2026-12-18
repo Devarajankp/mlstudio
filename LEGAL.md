@@ -52,3 +52,6 @@ note it in `CHANGELOG.md`.
 - **Used:** open-licence (OFL-1.1) fonts fetched from the public Google Fonts repository on the user's request. We do not host them.
 - **Not used:** malayalamfont.com — it redistributes fonts whose authors it does not name and only says they are "free for non-commercial use as far as we know". Not safe to build into the app.
 - **Not used:** Kalkandam's legacy-font downloads (ML-TT / FML / ML-KV) — hosted without licences. Its list of open Unicode fonts (`fonts/unicode/SOURCES.md`) was used as a pointer to the official sources above; its code is MIT and was not copied.
+
+## Kalkandam font library (1.2.5)
+"Get fonts online → Kalkandam library" lists fonts from kalkandam.in through its public, key-less API (code: MIT). The fonts belong to their owners and keep their own licences (shown in the list). kalkandam.in hosts and serves the files and is responsible for them; Malayalam Studio hosts nothing, downloads only the font the user picks, and keeps a copy on that user's device (browser storage, or Windows' per-user font folder). Fonts marked paid are not offered. The app tells users to check a font's licence before commercial use.
