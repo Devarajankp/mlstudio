@@ -41,3 +41,5 @@ jobs:
           files: |
             desktop/release/Malayalam-Studio-Setup-*.exe
             desktop/release/Malayalam-Studio-Portable-*.exe
+            desktop/release/latest.yml
+            desktop/release/Malayalam-Studio-Setup-*.exe.blockmap

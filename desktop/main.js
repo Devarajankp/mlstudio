@@ -358,7 +358,7 @@ async function fontsFlow(manual, silent) {
 const defaults = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'defaults.json'), 'utf8')); } catch { return {}; } })();
 if (!cfg.webUrl && defaults.webUrl) cfg.webUrl = defaults.webUrl;
 const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
-/** The program itself (Electron shell) only changes in a new installer: look for a newer GitHub release. */
+/** The program itself (Electron shell) only changes in a new installer: look for a newer GitHub release (the app then offers to update itself). */
 async function shellUpdate() {
   if (!defaults.repo) return '';
   try {
@@ -366,10 +366,48 @@ async function shellUpdate() {
     if (!r.ok) return '';
     const rel = await r.json();
     const v = String(rel.tag_name || '').replace(/^v/, '');
-    if (v && newer(v, app.getVersion())) { shell.openExternal(rel.html_url); return `New app v${v} – opened download page`; }
+    if (v && newer(v, app.getVersion())) return `New app v${v} is available – open About to update`;
   } catch { /* offline */ }
   return '';
 }
+/* ---- one-click self-update of the installed app (electron-updater, free: files come from the GitHub release) ---- */
+const isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
+let nativeUpd; // undefined = not tried, null = not available
+function nativeUpdater() {
+  if (nativeUpd !== undefined) return nativeUpd;
+  nativeUpd = null;
+  try {
+    if (!app.isPackaged || isPortable || !/^[\w.-]+\/[\w.-]+$/.test(defaults.repo || '')) return null;
+    const { autoUpdater } = require('electron-updater');
+    const [owner, repo] = defaults.repo.split('/');
+    autoUpdater.setFeedURL({ provider: 'github', owner, repo });
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.allowPrerelease = false;
+    autoUpdater.on('download-progress', (p) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('upd:progress', { percent: p.percent, perSecond: p.bytesPerSecond, done: p.transferred, total: p.total }); });
+    autoUpdater.on('error', (e) => log('updater', e));
+    nativeUpd = autoUpdater;
+  } catch (e) { log('updater unavailable', e); }
+  return nativeUpd;
+}
+ipcMain.handle('upd:support', (e) => (fromMain(e) ? { native: !!nativeUpdater(), portable: isPortable } : { native: false, portable: false }));
+ipcMain.handle('upd:download', async (e) => {
+  const u = fromMain(e) && nativeUpdater();
+  if (!u) return { error: 'Self-update is not available in this copy of the app.' };
+  try {
+    const r = await u.checkForUpdates();
+    if (!r || !r.updateInfo || !newer(r.updateInfo.version, app.getVersion())) return { error: 'You already have the latest version.' };
+    await u.downloadUpdate();
+    return { ok: true, version: r.updateInfo.version };
+  } catch (er) { log('upd:download', er); return { error: 'The download did not finish. Check your internet connection and try again.' }; }
+});
+ipcMain.handle('upd:install', (e) => {
+  const u = fromMain(e) && nativeUpdater();
+  if (!u) return false;
+  quitting = true;
+  setTimeout(() => { try { u.quitAndInstall(true, true); } catch (er) { log('install', er); } }, 1800); // lets the "installing" animation play
+  return true;
+});
 const webBundled = () => path.join(__dirname, 'web');
 const webCache = () => path.join(app.getPath('userData'), 'web-cache');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };

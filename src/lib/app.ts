@@ -20,6 +20,11 @@ export interface DesktopBridge {
   fetchBytes?(url: string): Promise<ArrayBuffer>;
   /** put a downloaded font into Windows for the current user */
   /** API keys: encrypted by Windows (safeStorage); only the main window can use these */
+  /** one-click self-update of the installed Windows app */
+  updSupport?(): Promise<{ native: boolean; portable: boolean }>;
+  updDownload?(): Promise<{ ok?: boolean; version?: string; error?: string }>;
+  updInstall?(): Promise<boolean>;
+  onUpdProgress?(cb: (p: { percent: number; perSecond: number; done: number; total: number }) => void): () => void;
   secretAvailable?(): Promise<boolean>;
   secretGet?(name: string): Promise<string | null>;
   secretSet?(name: string, value: string): Promise<boolean>;

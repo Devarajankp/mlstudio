@@ -1,4 +1,11 @@
 # Changelog
+## 1.3.0 – 2026-12-28
+- New **AI assistant** (header **AI** button) in a panel on the right of the page: write a document, improve, fix grammar, change tone, translate (Malayalam, English, Hindi, Tamil, Kannada, Telugu, Bengali, Marathi, Gujarati, Punjabi, Urdu), summarize, expand, shorten, format, create email, key points, continue writing, letters/notices, titles, meeting minutes and Manglish → Malayalam. The answer follows the language you write in. Malayalam answers are placed in a Malayalam font automatically.
+- Free to run: uses **your own free API key** from Google Gemini, Groq or OpenRouter. A first-time wizard explains, step by step, how to get one. No account with us, no server of ours.
+- **Your key is stored only on your device, encrypted** (Windows app: Windows DPAPI; browser: AES-256-GCM with a non-extractable key). It is never put in the page's normal storage, URLs, logs or error text, and is only sent to the provider you picked. A Content-Security-Policy blocks sending data anywhere else. *Remove key / Remove all keys* in AI settings.
+- Attach text, Markdown, Word, PDF or pictures: they are turned into text **on your computer first** (PDF text reader, OCR for scans and pictures – English + Malayalam), so far less is sent to the AI and the free allowance lasts longer.
+- **One-click update** in the Windows app (installed version): *About → Update now* shows a download animation, an installing animation, then restarts on the new version. Portable copies open the download page instead.
+- New opening (splash) animation; respects *reduce motion*.
 ## 1.2.5 – 2026-12-18
 - Windows app: starts with Windows **quietly in the tray** (no window). Scroll Lock / the tray icon switch typing on; open the editor from the tray when you need it. Toggle in Settings → *Start with Windows*.
 - Fixed: the side rulers no longer run past the end of the paper.

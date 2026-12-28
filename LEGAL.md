@@ -40,6 +40,13 @@ The app has no analytics, accounts or server. Documents stay on the user's devic
 The only network calls are: loading the app itself, optional Google Input Tools suggestions (the word being typed), and
 update checks against this repository's GitHub Pages / Releases.
 
+**AI assistant (1.3.0, optional).** Only when the user presses an AI button, the text they chose (and text read from attached files)
+is sent straight from their device to the provider they picked (Google Gemini, Groq or OpenRouter) with their own API key. We run no server
+and see nothing. The key is stored encrypted on the device only (Windows DPAPI via Electron `safeStorage`, or AES-256-GCM in the browser)
+and is sent only to that provider's host. Providers' own terms apply; free tiers may use submitted text to improve their products
+(Google says so for Gemini's free tier), so users are told not to send confidential documents. OCR/PDF reading runs locally; the OCR
+language data is downloaded once from the tesseract.js CDN hosts.
+
 ## 5. Trademark & affiliation
 Malayalam Studio is an independent project and is **not affiliated with, endorsed by or sponsored by** Microsoft, Google,
 C-DAC, the Government of India, Anthropic, or any font or dictionary publisher.

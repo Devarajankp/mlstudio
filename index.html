@@ -9,8 +9,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Malayalam Studio — Word-style Malayalam Typing</title>
     <meta name="description" content="Word-style Malayalam typing studio: Manglish, Inscript, GIST, Typewriter, Panchari and Varityper keyboards, built-in ML/FML legacy fonts, ruler and page view, and an English–Malayalam / Malayalam–English dictionary." />
+    <style>
+      #msx-splash { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(160deg, #1d3a8a, #2447d6 55%, #4a7bd0); color: #fff; font-family: "Segoe UI", system-ui, sans-serif; transition: opacity .45s ease, visibility .45s; }
+      #msx-splash.gone { opacity: 0; visibility: hidden; }
+      #msx-splash img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.35); animation: msx-sp-in .7s cubic-bezier(.2,.9,.3,1.2) both; }
+      #msx-splash h1 { margin: 0; font-size: 26px; letter-spacing: .3px; animation: msx-sp-up .6s .15s ease-out both; }
+      #msx-splash p { margin: 0; opacity: .8; font-size: 14px; animation: msx-sp-up .6s .3s ease-out both; }
+      #msx-splash .bar { width: 160px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.25); overflow: hidden; margin-top: 8px; }
+      #msx-splash .bar i { display: block; height: 100%; width: 40%; border-radius: 4px; background: #fff; animation: msx-sp-bar 1.1s ease-in-out infinite; }
+      @keyframes msx-sp-in { from { opacity: 0; transform: scale(.6) rotate(-8deg); } to { opacity: 1; transform: none; } }
+      @keyframes msx-sp-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+      @keyframes msx-sp-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(400%); } }
+      @media (prefers-reduced-motion: reduce) { #msx-splash * { animation: none !important; } #msx-splash { transition: none; } }
+    </style>
   </head>
   <body>
+    <div id="msx-splash" role="status" aria-label="Malayalam Studio is starting"><img src="./brand/logo-180.png" alt="" /><h1>Malayalam Studio</h1><p>മലയാളം സ്റ്റുഡിയോ</p><div class="bar"><i></i></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

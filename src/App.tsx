@@ -3,6 +3,7 @@ import { Editor, type JSONContent } from '@tiptap/core';
 import { useEditor } from '@tiptap/react';
 import { BookOpen, FileText, Info, Languages, Minus, Plus, Save, Sparkles, Square, Copy, X } from 'lucide-react';
 import { AiPanel } from './components/ai/AiPanel';
+import { UpdateDialog } from './components/UpdateDialog';
 import { checkForUpdate, getUpdate, subscribeUpdate } from './lib/updates';
 import { AppMenu } from './components/AppMenu';
 import { applyUi, loadUi, saveUi, type UiPrefs } from './lib/appearance';
@@ -644,6 +645,7 @@ export default function App() {
         )}
       </header>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveMsg}</div>
+      <UpdateDialog />
 
       <input ref={imgInput} type="file" hidden accept="image/*" multiple onChange={onImg} />
 

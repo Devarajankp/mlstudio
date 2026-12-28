@@ -12,6 +12,10 @@ installer, in the installed `LICENSES.chromium.html` / Electron licence files.
 | @tiptap/* (core, starter-kit, extensions, react, pm) / ProseMirror | MIT | rich-text editor |
 | docx | MIT | .docx export |
 | mammoth | BSD-2-Clause | .docx import |
+| pdfjs-dist (Mozilla PDF.js) | Apache-2.0 | reads PDF text for the AI assistant, on the device |
+| tesseract.js (+ Tesseract OCR data) | Apache-2.0 | OCR of pictures / scanned PDFs, on the device; language data loaded from its CDN |
+| marked | MIT | shows AI answers (Markdown) |
+| electron-updater | MIT | Windows app self-update (desktop only) |
 | pdf-lib, @pdf-lib/fontkit | MIT | PDF writing |
 | fontkit | MIT | font parsing / glyph shaping |
 | fflate | MIT | .odt / .mlstudio zip handling |

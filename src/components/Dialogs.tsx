@@ -15,7 +15,7 @@ import { unicodeToLegacy } from '../lib/legacy';
 import type { Series } from '../lib/legacy';
 import { FORMATS, formatInfo, type Format, type SaveOptions } from '../export/files';
 import { insertPlain } from '../editor/fontCommands';
-import { checkForUpdate, getUpdate, subscribeUpdate } from '../lib/updates';
+import { checkForUpdate, getUpdate, setUpdaterOpen, subscribeUpdate } from '../lib/updates';
 import { APP_NAME, APP_VERSION, BUILD_DATE, REPO_URL, RELEASES_URL, desktop, isNewer, latestVersion, IS_DESKTOP } from '../lib/app';
 
 export type DialogName = 'symbols' | 'link' | 'bookmark' | 'headerfooter' | 'pagenum' | 'datetime' | 'pagesetup' | 'paragraph' | 'properties' | 'saveas' | 'fonts' | 'onlinefonts' | 'picture' | 'picfmt' | 'about';
@@ -389,7 +389,7 @@ const AboutDialog: React.FC<HostProps> = ({ close }) => {
       {upd && (
         <div className="msx-updatebanner" role="status">
           <b>✨ New version {upd.version} is available.</b>{' '}
-          {upd.kind === 'app' ? <>{link(upd.url || RELEASES_URL, 'Download the new Windows app')}</> : <Btn onClick={() => window.location.reload()}>Reload to update</Btn>}
+          <Btn primary onClick={() => { close(); setUpdaterOpen(true); }}>Update now</Btn>
         </div>
       )}
       <div className="msx-row"><Btn onClick={check}>Check for updates</Btn><span role="status" className="msx-hint">{msg}</span></div>

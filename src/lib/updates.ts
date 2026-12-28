@@ -36,3 +36,10 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   listeners.forEach((l) => l());
   return found;
 }
+
+/* ---- the "Update now" window (opened from About / the header badge) ---- */
+let updaterOpen = false;
+const openListeners = new Set<() => void>();
+export const subscribeUpdater = (fn: () => void): (() => void) => { openListeners.add(fn); return () => openListeners.delete(fn); };
+export const isUpdaterOpen = (): boolean => updaterOpen;
+export function setUpdaterOpen(v: boolean): void { updaterOpen = v; openListeners.forEach((l) => l()); }

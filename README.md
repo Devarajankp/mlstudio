@@ -35,6 +35,8 @@ Type in Manglish, Inscript, GIST, Typewriter or Panchari · write with 13 open-l
 | 🎨 **Eye-friendly themes** | 7 soft colours + your own, dark mode, interface size, high contrast, reduced motion. |
 | ♿ **Accessible** | Screen-reader labels & announcements, skip link, full keyboard use, read-aloud (Ctrl+Alt+R). |
 | 📚 **Dictionary & converters** | English ⇄ Malayalam dictionary (Olam data), Unicode ⇄ legacy converter, Copy / Save as Unicode, ML or FML series. Handwriting fonts you own can be added in *My fonts*. |
+| 🤖 **AI assistant (optional, free)** | Write, improve, fix grammar, translate, summarize, format and more, in Malayalam, English and other Indian languages. Bring your own free key (Gemini / Groq / OpenRouter); it is stored encrypted on your device only. Attached PDFs, Word files and pictures are read on your computer first. |
+| 🔄 **One-click updates** | The Windows app updates itself from the GitHub release with a progress animation. |
 | 🔒 **Private** | No accounts, no tracking. Your documents never leave your device. |
 
 <div align="center">
