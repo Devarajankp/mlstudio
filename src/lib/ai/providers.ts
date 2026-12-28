@@ -1,0 +1,185 @@
+/**
+ * AI providers – all three have a free tier and can be called straight from the user's own device with the user's own key.
+ * The key is stored only on this device (browser / app storage) and is sent only to the provider the person chose.
+ */
+export type ProviderId = 'gemini' | 'groq' | 'openrouter';
+
+export interface ProviderInfo {
+  id: ProviderId;
+  name: string;
+  tagline: string;
+  keyUrl: string;
+  keyHint: string;
+  defaultModel: string;
+  /** can this provider read pictures directly? (otherwise we always convert pictures to text on the device) */
+  vision: boolean;
+  steps: string[];
+  note: string;
+}
+
+export const PROVIDERS: ProviderInfo[] = [
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    tagline: 'Best for Malayalam and other Indian languages · recommended',
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyHint: 'Starts with AIza…',
+    defaultModel: 'gemini-2.5-flash',
+    vision: true,
+    steps: [
+      'Open the link below. Sign in with any Google (Gmail) account.',
+      'Press the blue “Create API key” button. If it asks for a project, choose “Create API key in new project”.',
+      'Your key appears (it looks like AIzaSy…). Press the copy icon next to it.',
+      'Come back here, paste it in the box and press “Save & test”.',
+    ],
+    note: 'Free daily allowance, no card needed. Google may use text sent on the free plan to improve its products, so avoid private or confidential documents.',
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    tagline: 'Very fast answers · good for English and quick edits',
+    keyUrl: 'https://console.groq.com/keys',
+    keyHint: 'Starts with gsk_…',
+    defaultModel: 'llama-3.3-70b-versatile',
+    vision: false,
+    steps: [
+      'Open the link below and sign up (Google or email login is fine).',
+      'Press “Create API Key”, type any name (for example “Malayalam Studio”) and press Submit.',
+      'Copy the key shown (starts with gsk_). Groq shows it only once, so copy it now.',
+      'Come back here, paste it in the box and press “Save & test”.',
+    ],
+    note: 'Free allowance with per-minute and per-day limits. Malayalam quality is weaker than Gemini on some models.',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    tagline: 'One key, many free models',
+    keyUrl: 'https://openrouter.ai/keys',
+    keyHint: 'Starts with sk-or-…',
+    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    vision: false,
+    steps: [
+      'Open the link below and sign in (Google or GitHub is fine).',
+      'Press “Create Key”, give it any name and press Create.',
+      'Copy the key (starts with sk-or-).',
+      'Come back here, paste it in the box and press “Save & test”. Choose a model that ends with “:free” — those cost nothing.',
+    ],
+    note: 'Models whose name ends with “:free” have a small daily limit. Free models can change or be busy at times.',
+  },
+];
+
+export const providerInfo = (id: ProviderId): ProviderInfo => PROVIDERS.find((p) => p.id === id)!;
+
+/* ------------------------------------------------------------------ settings (device only) */
+export interface AiSettings {
+  provider: ProviderId;
+  keys: Partial<Record<ProviderId, string>>;
+  models: Partial<Record<ProviderId, string>>;
+  /** turn pictures / PDFs into text on this device before sending (saves the free allowance) */
+  localFirst: boolean;
+  /** languages used when reading pictures: Tesseract codes joined with + */
+  ocrLangs: string;
+}
+const KEY = 'msx-ai-settings';
+const DEFAULTS: AiSettings = { provider: 'gemini', keys: {}, models: {}, localFirst: true, ocrLangs: 'eng+mal' };
+
+export function loadAi(): AiSettings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+export function saveAi(s: AiSettings): void {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked: settings last until reload */ }
+}
+export const isConfigured = (s: AiSettings): boolean => !!s.keys[s.provider];
+export const modelOf = (s: AiSettings): string => s.models[s.provider] || providerInfo(s.provider).defaultModel;
+
+/* ------------------------------------------------------------------ chat */
+export interface ChatPart { text?: string; image?: { mime: string; base64: string } }
+export interface ChatMsg { role: 'system' | 'user' | 'assistant'; parts: ChatPart[] }
+
+export class AiError extends Error {
+  constructor(message: string, readonly kind: 'key' | 'limit' | 'network' | 'model' | 'other' = 'other') { super(message); }
+}
+
+function explain(status: number, body: string): AiError {
+  if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(body)) return new AiError('This key was not accepted. Copy it again from the provider page and paste it without spaces.', 'key');
+  if (status === 401 || status === 403) return new AiError('This key was not accepted. Copy it again from the provider page and paste it without spaces.', 'key');
+  if (status === 429) return new AiError('The free limit was reached for now (too many requests or today’s allowance used). Wait a minute and try again, or switch to another provider in the AI settings.', 'limit');
+  if (status === 404) return new AiError('This model is not available for your key. Open AI settings and pick another model.', 'model');
+  if (status >= 500) return new AiError('The AI service is busy. Please try again in a moment.', 'other');
+  return new AiError(`The AI service said no (${status}). ${body.slice(0, 160)}`, 'other');
+}
+
+async function http(url: string, init: RequestInit): Promise<unknown> {
+  let r: Response;
+  try { r = await fetch(url, init); } catch { throw new AiError('Could not connect. Check your internet connection.', 'network'); }
+  const text = await r.text();
+  if (!r.ok) throw explain(r.status, text);
+  try { return JSON.parse(text); } catch { throw new AiError('The AI service sent an unreadable answer. Try again.'); }
+}
+
+const textOf = (m: ChatMsg) => m.parts.map((p) => p.text ?? '').join('\n');
+
+export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number } = {}): Promise<string> {
+  const key = s.keys[s.provider];
+  if (!key) throw new AiError('Add your API key in AI settings first.', 'key');
+  const model = modelOf(s);
+  if (s.provider === 'gemini') {
+    const system = messages.filter((m) => m.role === 'system').map(textOf).join('\n');
+    const contents = messages.filter((m) => m.role !== 'system').map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: m.parts.map((p) => (p.image ? { inline_data: { mime_type: p.image.mime, data: p.image.base64 } } : { text: p.text ?? '' })),
+    }));
+    const j = (await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+        contents,
+        generationConfig: { temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}) },
+      }),
+    })) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>; promptFeedback?: { blockReason?: string } };
+    const out = j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+    if (!out) throw new AiError(j.promptFeedback?.blockReason ? 'The AI declined this text (safety filter). Try rewording your request.' : 'The AI sent an empty answer. Try again.');
+    return out;
+  }
+  // Groq and OpenRouter speak the same "OpenAI-style" format
+  const base = s.provider === 'groq' ? 'https://api.groq.com/openai/v1' : 'https://openrouter.ai/api/v1';
+  const msgs = messages.map((m) => {
+    const imgs = m.parts.filter((p) => p.image);
+    if (!imgs.length) return { role: m.role, content: textOf(m) };
+    return { role: m.role, content: m.parts.map((p) => (p.image ? { type: 'image_url', image_url: { url: `data:${p.image.mime};base64,${p.image.base64}` } } : { type: 'text', text: p.text ?? '' })) };
+  });
+  const j = (await http(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(s.provider === 'openrouter' ? { 'X-Title': 'Malayalam Studio' } : {}) },
+    body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
+  })) as { choices?: Array<{ message?: { content?: string } }> };
+  const out = j.choices?.[0]?.message?.content ?? '';
+  if (!out) throw new AiError('The AI sent an empty answer. Try again or pick another model.');
+  return out;
+}
+
+/** The models this key can use (so the list never goes out of date). */
+export async function listModels(s: AiSettings, provider = s.provider): Promise<string[]> {
+  const key = s.keys[provider];
+  if (!key) return [];
+  if (provider === 'gemini') {
+    const j = (await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } })) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini|gemma/i.test(m.name)).map((m) => m.name.replace(/^models\//, ''));
+  }
+  const base = provider === 'groq' ? 'https://api.groq.com/openai/v1' : 'https://openrouter.ai/api/v1';
+  const j = (await http(`${base}/models`, { headers: { authorization: `Bearer ${key}` } })) as { data?: Array<{ id: string }> };
+  let ids = (j.data ?? []).map((m) => m.id);
+  if (provider === 'openrouter') ids = ids.filter((i) => i.endsWith(':free'));
+  if (provider === 'groq') ids = ids.filter((i) => !/whisper|tts|guard|embed/i.test(i));
+  return ids.sort();
+}
+
+/** Save-and-test: one tiny request. */
+export async function testKey(s: AiSettings): Promise<void> {
+  await chat(s, [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }], { maxTokens: 16, temperature: 0 });
+}
