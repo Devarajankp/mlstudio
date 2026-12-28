@@ -112,7 +112,7 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
   return (
     <aside className="msx-ai no-print" aria-label="AI writing assistant">
       <header className="msx-ai-head">
-        <Sparkles size={15} /> <b>AI assistant</b>
+        <Sparkles size={15} /> <b>AI assistant</b>{ready && <button type="button" className="msx-ai-link" title="Change the AI model" onClick={() => setView('settings')}>{modelOf(s)}</button>}
         <span className="msx-ai-spacer" />
         {ready && <button type="button" className="msx-ai-ib" title="AI settings" aria-label="AI settings" onClick={() => setView(view === 'chat' ? 'settings' : 'chat')}><Settings size={15} /></button>}
         <button type="button" className="msx-ai-ib" title="Close AI panel" aria-label="Close AI panel" onClick={onClose}><X size={16} /></button>
@@ -218,13 +218,27 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
     if (clean.length < 12) return setState({ err: 'That looks too short. Paste the whole key.' });
     setState({ busy: true });
     const draft: AiSettings = { ...s, provider: pid, keys: { ...s.keys, [pid]: clean } };
-    try { await testKey(draft); } catch (e) { return setState({ err: e instanceof AiError ? e.message : 'Test failed.' }); }
+    let chosen = s.models[pid] || p.defaultModel;
+    try { await testKey({ ...draft, models: { ...s.models, [pid]: chosen } }); }
+    catch (e) {
+      // The first model may not be open to this key (free plans differ). Look at what the key CAN use and try those.
+      if (!(e instanceof AiError) || (e.kind !== 'model' && e.kind !== 'limit')) return setState({ err: e instanceof AiError ? e.message : 'Test failed.' });
+      let list: string[] = [];
+      try { list = await listModels(draft, pid); } catch { /* ignore */ }
+      const pref = (m: string) => (/lite/i.test(m) ? 1 : 0) + (/preview|exp|thinking|image|tts|live|pro/i.test(m) ? 5 : 0) + (/flash|llama|instruct/i.test(m) ? 0 : 3);
+      const tries = list.filter((m) => m !== chosen).sort((a, b) => pref(a) - pref(b)).slice(0, 6);
+      let found = '';
+      for (const m of tries) { try { await testKey({ ...draft, models: { ...s.models, [pid]: m } }); found = m; break; } catch { /* next */ } }
+      if (!found) return setState({ err: list.length ? 'Your key works, but none of the models I tried is open to it right now (free limits). Wait a minute and press Save & test again.' : e.message });
+      chosen = found;
+    }
+    s.models[pid] = chosen;
     const stored = await saveKey(s, pid, clean);
     if (!stored) return setState({ err: 'Could not store the key safely on this device, so it was NOT saved.' });
     setKey(''); setShow(false);
-    const next = { ...s, provider: pid, keys: { ...s.keys, [pid]: clean } };
+    const next = { ...s, provider: pid, keys: { ...s.keys, [pid]: clean }, models: { ...s.models, [pid]: chosen } };
     setS(next); saveAi(next); setState({});
-    toast(`${p.name} connected`);
+    toast(`${p.name} connected · model ${chosen}`);
     void refreshModels(next, pid);
     if (first) onDone();
   };
