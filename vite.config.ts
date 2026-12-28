@@ -7,12 +7,12 @@ import { readFileSync } from 'node:fs';
 // It limits where the page may send data, so even a bug could not send an API key to an unknown server.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data: blob: https://kalkandam.in https://*.kalkandam.in",
   "worker-src 'self' blob:",
-  "connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://kalkandam.in https://*.kalkandam.in https://raw.githubusercontent.com https://api.github.com",
+  "connect-src 'self' blob: data: https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://kalkandam.in https://*.kalkandam.in https://raw.githubusercontent.com https://api.github.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",

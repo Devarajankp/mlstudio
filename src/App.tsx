@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { useEditor } from '@tiptap/react';
-import { BookOpen, FileText, Info, Languages, Minus, Plus, Save, Square, Copy, X } from 'lucide-react';
+import { BookOpen, FileText, Info, Languages, Minus, Plus, Save, Sparkles, Square, Copy, X } from 'lucide-react';
+import { AiPanel } from './components/ai/AiPanel';
 import { checkForUpdate, getUpdate, subscribeUpdate } from './lib/updates';
 import { AppMenu } from './components/AppMenu';
 import { applyUi, loadUi, saveUi, type UiPrefs } from './lib/appearance';
@@ -131,6 +132,8 @@ export default function App() {
   const [convSub, setConvSub] = useState<ConvertSubTab>('ml');
   const [convKey, setConvKey] = useState(0);
   const [docText, setDocText] = useState('');
+  const [aiOpen, setAiOpen] = useState(() => { try { return localStorage.getItem('msx-ai-open') === '1'; } catch { return false; } });
+  const toggleAi = () => setAiOpen((o) => { try { localStorage.setItem('msx-ai-open', o ? '0' : '1'); } catch { /* ignore */ } return !o; });
   const addTabRef = useRef<(i?: Partial<DocTab>) => DocTab>(() => { throw new Error('not ready'); });
   const activeRef = useRef(activeId);
   const persistRef = useRef<() => void>(() => undefined);
@@ -624,6 +627,9 @@ export default function App() {
           {FORMATS.map((f) => <option key={f.id} value={f.id}>{f.ext}</option>)}
         </select>
         <button type="button" className="msx-savebtn" onClick={() => actions.save()} title="Save to your computer (Ctrl+S)"><Save size={13} /> <span className="msx-nav-label">Save</span></button>
+        <button type="button" className={`msx-aboutbtn${aiOpen ? ' on' : ''}`} onClick={toggleAi} title="AI assistant: write, improve, translate, summarize…" aria-pressed={aiOpen}>
+          <Sparkles size={14} /> <span className="msx-nav-label">AI</span>
+        </button>
         <button type="button" className={`msx-aboutbtn${update ? ' has-update' : ''}`} onClick={() => setDialog('about')} title={update ? `New version ${update.version} is available — click for details` : 'About Malayalam Studio (version, updates, shortcuts)'}>
           <Info size={14} /> <span className="msx-nav-label">About</span>
           {update && <span className="msx-updatepill">Update {update.version}</span>}
@@ -643,6 +649,7 @@ export default function App() {
 
       <div className="msx-main" hidden={tab !== 'editor'}>
         <Ribbon editor={editor} mode={mode} onMode={setMode} layout={layout} onLayout={setLayout} view={view} onView={(p) => setView((v) => ({ ...v, ...p }))} actions={actions} dialog={setDialog} />
+        <div className="msx-body">
         <EditorPage
           editor={editor}
           mode={mode}
@@ -663,6 +670,8 @@ export default function App() {
           openLink={() => setDialog('link')}
           openDialog={setDialog}
         />
+        {aiOpen && <AiPanel editor={editor} onClose={toggleAi} toast={toast} openFonts={() => setDialog('onlinefonts')} />}
+        </div>
       </div>
 
       {tab === 'dictionary' && (

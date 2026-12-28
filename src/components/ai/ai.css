@@ -1,0 +1,55 @@
+.msx-body { flex: 1; min-height: 0; display: flex; }
+.msx-body > .msx-editor-shell { min-width: 0; }
+.msx-ai { width: 360px; max-width: 46vw; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--msx-chrome); color: var(--msx-ink); border-left: 1px solid var(--msx-line); font-size: 13px; }
+.msx-ai-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--msx-line); background: var(--msx-ribbon); }
+.msx-ai-spacer { flex: 1; }
+.msx-ai-ib { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
+.msx-ai-ib:hover { background: var(--msx-hover); }
+.msx-ai-ops { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--msx-line); max-height: 150px; overflow: auto; }
+.msx-ai-ops button { border: 1px solid var(--msx-border); background: var(--msx-chrome); color: inherit; border-radius: 999px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+.msx-ai-ops button:hover { background: var(--msx-hover); }
+.msx-ai-ops button.on { background: var(--msx-accent); border-color: var(--msx-accent); color: #fff; }
+.msx-ai-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.msx-ai-hint { background: var(--msx-ribbon); border: 1px dashed var(--msx-border); border-radius: 8px; padding: 10px; line-height: 1.5; }
+.msx-ai-muted { color: var(--msx-muted); } .msx-ai-muted.small { font-size: 11.5px; }
+.msx-ai-b.user { align-self: flex-end; max-width: 92%; background: var(--msx-active); border-radius: 10px 10px 2px 10px; padding: 6px 9px; }
+.msx-ai-b.ai { background: var(--msx-ribbon); border: 1px solid var(--msx-line); border-radius: 10px 10px 10px 2px; padding: 8px 10px; }
+.msx-ai-b.err { border-color: #c0392b; color: #c0392b; }
+.msx-ai-ans { line-height: 1.55; overflow-wrap: anywhere; }
+.msx-ai-ans > :first-child { margin-top: 0; } .msx-ai-ans > :last-child { margin-bottom: 0; }
+.msx-ai-ans h1, .msx-ai-ans h2, .msx-ai-ans h3 { font-size: 1.05em; margin: .8em 0 .3em; }
+.msx-ai-ans ul, .msx-ai-ans ol { padding-left: 1.3em; margin: .4em 0; }
+.msx-ai-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.msx-ai-acts button, .msx-ai-link { border: 1px solid var(--msx-border); background: var(--msx-chrome); color: inherit; border-radius: 5px; padding: 3px 8px; font-size: 12px; cursor: pointer; }
+.msx-ai-acts button:hover { background: var(--msx-hover); }
+.msx-ai-link { border: 0; background: none; color: var(--msx-accent); padding: 0; text-decoration: underline; }
+.msx-ai-note { margin-top: 6px; font-size: 11.5px; color: var(--msx-muted); }
+.msx-ai-busy { display: flex; align-items: center; gap: 7px; color: var(--msx-muted); }
+.msx-ai-spin { animation: msx-ai-rot 1s linear infinite; } @keyframes msx-ai-rot { to { transform: rotate(360deg); } }
+.msx-ai-compose { border-top: 1px solid var(--msx-line); padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--msx-ribbon); }
+.msx-ai-compose textarea { width: 100%; resize: vertical; min-height: 54px; max-height: 200px; border: 1px solid var(--msx-border); border-radius: 6px; padding: 6px 8px; background: var(--msx-chrome); color: inherit; font: inherit; }
+.msx-ai-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.msx-ai-row label, .msx-ai-field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--msx-muted); }
+.msx-ai-row select, .msx-ai-field select, .msx-ai-keyrow input { border: 1px solid var(--msx-border); border-radius: 5px; padding: 4px 6px; background: var(--msx-chrome); color: var(--msx-ink); font: inherit; min-width: 0; }
+.msx-ai-chk { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; }
+.msx-ai-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--msx-accent); background: var(--msx-accent); color: #fff; border-radius: 6px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.msx-ai-btn:disabled { opacity: .5; cursor: default; }
+.msx-ai-btn.ghost { background: transparent; color: inherit; border-color: var(--msx-border); font-weight: 500; }
+.msx-ai-btn.danger { background: transparent; color: #c0392b; border-color: #c0392b; }
+.msx-ai-btn.link { align-self: flex-start; }
+.msx-ai-files { display: flex; flex-wrap: wrap; gap: 4px; }
+.msx-ai-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--msx-chrome); border: 1px solid var(--msx-border); border-radius: 999px; padding: 2px 4px 2px 9px; font-size: 11.5px; max-width: 100%; }
+.msx-ai-chip i { color: var(--msx-muted); font-style: normal; }
+.msx-ai-chip button { border: 0; background: none; color: inherit; cursor: pointer; display: inline-flex; }
+.msx-ai-setup h3 { margin: 0; font-size: 15px; }
+.msx-ai-prov { display: flex; flex-direction: column; gap: 5px; }
+.msx-ai-prov button { text-align: left; border: 1px solid var(--msx-border); background: var(--msx-chrome); color: inherit; border-radius: 8px; padding: 7px 10px; cursor: pointer; display: flex; flex-direction: column; }
+.msx-ai-prov button span { font-size: 11.5px; color: var(--msx-muted); }
+.msx-ai-prov button.on { border-color: var(--msx-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--msx-accent) 30%, transparent); }
+.msx-ai-steps { margin: 0; padding-left: 1.3em; line-height: 1.55; }
+.msx-ai-keyrow { display: flex; gap: 5px; } .msx-ai-keyrow input { flex: 1; }
+.msx-ai-err { color: #c0392b; background: color-mix(in srgb, #c0392b 10%, transparent); border-radius: 6px; padding: 6px 8px; }
+.msx-ai-safe { background: color-mix(in srgb, #2e8b57 12%, transparent); border: 1px solid color-mix(in srgb, #2e8b57 40%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+@media (max-width: 900px) { .msx-ai { position: absolute; right: 0; top: 0; bottom: 0; width: min(380px, 92vw); max-width: none; z-index: 30; box-shadow: -6px 0 20px rgba(0,0,0,.25); } .msx-body { position: relative; } }
+@media (prefers-reduced-motion: reduce) { .msx-ai-spin { animation: none; } }
+.msx-ai-ans ul { list-style: disc; } .msx-ai-ans ol { list-style: decimal; }
