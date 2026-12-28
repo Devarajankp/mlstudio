@@ -1,7 +1,9 @@
 /**
  * AI providers – all three have a free tier and can be called straight from the user's own device with the user's own key.
- * The key is stored only on this device (browser / app storage) and is sent only to the provider the person chose.
+ * The key is stored only on this device, encrypted (see secrets.ts), and is sent only to the provider the person chose.
  */
+import { getSecret, setSecret, wipeSecrets } from './secrets';
+
 export type ProviderId = 'gemini' | 'groq' | 'openrouter';
 
 export interface ProviderInfo {
@@ -83,15 +85,42 @@ export interface AiSettings {
 const KEY = 'msx-ai-settings';
 const DEFAULTS: AiSettings = { provider: 'gemini', keys: {}, models: {}, localFirst: true, ocrLangs: 'eng+mal' };
 
-export function loadAi(): AiSettings {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
-  } catch {
-    return { ...DEFAULTS };
+/**
+ * Only the harmless choices (provider, model, switches) go to localStorage.
+ * API keys are kept in the encrypted store (see secrets.ts) and live in memory only while the app is open.
+ */
+export async function loadAi(): Promise<AiSettings> {
+  let saved: Partial<AiSettings> & { keys?: unknown } = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* ignore */ }
+  if ('keys' in saved) { // clean up: a key must never sit in plain storage
+    delete saved.keys;
+    try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* ignore */ }
   }
+  const s: AiSettings = { ...DEFAULTS, ...saved, keys: {} };
+  for (const p of PROVIDERS) { const k = await getSecret(p.id); if (k) s.keys[p.id] = k; }
+  return s;
 }
+/** Save the harmless choices. Keys are NOT saved here – use saveKey(). */
 export function saveAi(s: AiSettings): void {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked: settings last until reload */ }
+  const { keys: _keys, ...plain } = s; void _keys;
+  try { localStorage.setItem(KEY, JSON.stringify(plain)); } catch { /* storage blocked: settings last until reload */ }
+}
+/** Encrypt and store one key (empty text forgets it). Returns false if it could not be stored safely. */
+export async function saveKey(s: AiSettings, provider: ProviderId, key: string): Promise<boolean> {
+  const clean = key.replace(/\s+/g, '');
+  const ok = await setSecret(provider, clean);
+  if (ok) { if (clean) s.keys[provider] = clean; else delete s.keys[provider]; }
+  return ok;
+}
+/** Remove every key from this device. */
+export async function forgetAllKeys(s: AiSettings): Promise<void> { await wipeSecrets(); s.keys = {}; }
+
+/* A key is only ever sent to these three hosts, over https. */
+const ALLOWED_HOSTS = new Set(['generativelanguage.googleapis.com', 'api.groq.com', 'openrouter.ai']);
+function redact(text: string, s?: AiSettings): string {
+  let t = text;
+  for (const k of Object.values(s?.keys ?? {})) if (k && k.length > 6) t = t.split(k).join('••••');
+  return t.replace(/(AIza[\w-]{10,}|gsk_[\w]{10,}|sk-or-[\w-]{10,})/g, '••••');
 }
 export const isConfigured = (s: AiSettings): boolean => !!s.keys[s.provider];
 export const modelOf = (s: AiSettings): string => s.models[s.provider] || providerInfo(s.provider).defaultModel;
@@ -114,10 +143,12 @@ function explain(status: number, body: string): AiError {
 }
 
 async function http(url: string, init: RequestInit): Promise<unknown> {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
   let r: Response;
-  try { r = await fetch(url, init); } catch { throw new AiError('Could not connect. Check your internet connection.', 'network'); }
+  try { r = await fetch(url, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); } catch { throw new AiError('Could not connect. Check your internet connection.', 'network'); }
   const text = await r.text();
-  if (!r.ok) throw explain(r.status, text);
+  if (!r.ok) throw explain(r.status, redact(text));
   try { return JSON.parse(text); } catch { throw new AiError('The AI service sent an unreadable answer. Try again.'); }
 }
 

@@ -19,6 +19,10 @@ export interface DesktopBridge {
   /** download a file / web page through the app (only a few trusted font hosts are allowed) */
   fetchBytes?(url: string): Promise<ArrayBuffer>;
   /** put a downloaded font into Windows for the current user */
+  /** API keys: encrypted by Windows (safeStorage); only the main window can use these */
+  secretAvailable?(): Promise<boolean>;
+  secretGet?(name: string): Promise<string | null>;
+  secretSet?(name: string, value: string): Promise<boolean>;
   installFont?(fileName: string, bytes: ArrayBuffer): Promise<boolean>;
 }
 export const desktop = (): DesktopBridge | undefined => (window as unknown as { mlDesktop?: DesktopBridge }).mlDesktop;

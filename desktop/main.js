@@ -1,5 +1,5 @@
 // Malayalam Studio (desktop): the full editor in a window + system-wide Malayalam typing from the tray.
-const { app, BrowserWindow, Tray, Menu, nativeImage, protocol, net, shell, dialog, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, protocol, net, shell, dialog, screen, ipcMain, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -236,6 +236,7 @@ function openStudio() {
   mainWin.on('maximize', () => mainWin.webContents.send('win:max', true));
   mainWin.on('unmaximize', () => mainWin.webContents.send('win:max', false));
   mainWin.setMenuBarVisibility(false);
+  mainWin.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // no camera / mic / location etc.
   mainWin.loadURL('app://studio/index.html');
   mainWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:|^mailto:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   mainWin.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://')) { e.preventDefault(); if (/^https?:|^mailto:/.test(url)) shell.openExternal(url); } });
@@ -294,6 +295,27 @@ ipcMain.handle('fonts:install-file', guard(async (_e, fileName, bytes) => {
   try { win.addFont(dest); } catch { /* ignore */ }
   return new Promise((res) => execFile('reg', ['import', reg], { windowsHide: true }, (err) => res(!err)));
 }));
+// API keys for the AI panel: encrypted by Windows (DPAPI, via Electron safeStorage) and kept in a file in this user's app folder.
+// They never leave the computer except in the request to the AI provider the person chose. Only the main window may ask, only fixed names are allowed.
+const SECRET_NAMES = new Set(['gemini', 'groq', 'openrouter']);
+const secretFile = () => path.join(app.getPath('userData'), 'secrets.bin.json');
+const readSecrets = () => { try { return JSON.parse(fs.readFileSync(secretFile(), 'utf8')); } catch { return {}; } };
+const secretOk = (e, name) => !!fromMain(e) && SECRET_NAMES.has(String(name)) && safeStorage.isEncryptionAvailable();
+ipcMain.handle('secret:available', (e) => !!fromMain(e) && safeStorage.isEncryptionAvailable());
+ipcMain.handle('secret:get', (e, name) => {
+  if (!secretOk(e, name)) return null;
+  const v = readSecrets()[name];
+  if (!v) return null;
+  try { return safeStorage.decryptString(Buffer.from(v, 'base64')); } catch { return null; }
+});
+ipcMain.handle('secret:set', (e, name, value) => {
+  if (!secretOk(e, name)) return false;
+  const all = readSecrets();
+  const v = String(value || '');
+  if (!v || v.length > 512) delete all[name];
+  else all[name] = safeStorage.encryptString(v).toString('base64');
+  try { fs.writeFileSync(secretFile(), JSON.stringify(all), { mode: 0o600 }); return true; } catch (er) { log('secret write failed'); return false; }
+});
 ipcMain.handle('update:check', () => checkUpdate());
 
 /* ------------------------------------------------------------------ fonts */

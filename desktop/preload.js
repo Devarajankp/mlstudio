@@ -10,5 +10,8 @@ contextBridge.exposeInMainWorld('mlDesktop', {
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   openExternal: (u) => ipcRenderer.send('app:open-external', String(u)),
   fetchBytes: (u) => ipcRenderer.invoke('net:bytes', String(u)),
+  secretAvailable: () => ipcRenderer.invoke('secret:available'),
+  secretGet: (n) => ipcRenderer.invoke('secret:get', String(n)),
+  secretSet: (n, v) => ipcRenderer.invoke('secret:set', String(n), String(v)),
   installFont: (name, bytes) => ipcRenderer.invoke('fonts:install-file', String(name), bytes),
 });
