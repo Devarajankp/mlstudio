@@ -26,7 +26,7 @@ export const PROVIDERS: ProviderInfo[] = [
     tagline: 'Best for Malayalam and other Indian languages · recommended',
     keyUrl: 'https://aistudio.google.com/apikey',
     keyHint: 'Starts with AIza…',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-flash-latest', // Google keeps this name pointing at its current Flash model
     vision: true,
     steps: [
       'Open the link below. Sign in with any Google (Gmail) account.',
@@ -213,4 +213,30 @@ export async function listModels(s: AiSettings, provider = s.provider): Promise<
 /** Save-and-test: one tiny request. */
 export async function testKey(s: AiSettings): Promise<void> {
   await chat(s, [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }], { maxTokens: 16, temperature: 0 });
+}
+
+/** Best-first order of the models a key can use: small/fast stable ones first, previews and heavy ones last. */
+export function rankModels(list: string[], exclude: string[] = []): string[] {
+  const score = (m: string) => (/lite/i.test(m) ? 1 : 0) + (/preview|exp|thinking|image|tts|live|pro|audio|vision-only/i.test(m) ? 5 : 0) + (/flash|llama|instruct|gemma/i.test(m) ? 0 : 3);
+  return list.filter((m) => !exclude.includes(m)).sort((a, b) => score(a) - score(b));
+}
+
+/**
+ * Like chat(), but if the saved model has been retired or renamed (a 404 "model" error) it looks up what the key can use now,
+ * switches to a working one, remembers it, and retries — so a provider changing model names never breaks the panel.
+ */
+export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number } = {}): Promise<{ text: string; switched?: string }> {
+  try { return { text: await chat(s, messages, opts) }; }
+  catch (e) {
+    if (!(e instanceof AiError) || e.kind !== 'model') throw e;
+    const tried = [modelOf(s)];
+    for (const m of rankModels(await listModels(s), tried).slice(0, 5)) {
+      try {
+        const text = await chat({ ...s, models: { ...s.models, [s.provider]: m } }, messages, opts);
+        s.models[s.provider] = m; saveAi(s);
+        return { text, switched: m };
+      } catch (er) { if (!(er instanceof AiError) || (er.kind !== 'model' && er.kind !== 'limit')) throw er; }
+    }
+    throw e;
+  }
 }

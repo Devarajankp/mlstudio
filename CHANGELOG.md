@@ -1,4 +1,7 @@
 # Changelog
+## 1.3.1 – 2026-12-29
+- AI: if the AI company retires or renames a model, the app now finds a model your key can use, switches to it, remembers it and retries — nothing to fix by hand. The default Gemini model is now the self-updating `gemini-flash-latest`.
+- AI: choosing a provider you already added a key for now makes it the active one; the settings line says plainly which provider and model are used.
 ## 1.3.0 – 2026-12-28
 - New **AI assistant** (header **AI** button) in a panel on the right of the page: write a document, improve, fix grammar, change tone, translate (Malayalam, English, Hindi, Tamil, Kannada, Telugu, Bengali, Marathi, Gujarati, Punjabi, Urdu), summarize, expand, shorten, format, create email, key points, continue writing, letters/notices, titles, meeting minutes and Manglish → Malayalam. The answer follows the language you write in. Malayalam answers are placed in a Malayalam font automatically.
 - Free to run: uses **your own free API key** from Google Gemini, Groq or OpenRouter. A first-time wizard explains, step by step, how to get one. No account with us, no server of ours.

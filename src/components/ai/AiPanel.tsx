@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { marked } from 'marked';
 import { Copy, FileUp, KeyRound, Loader2, Send, Settings, Sparkles, Trash2, X } from 'lucide-react';
-import { AiError, PROVIDERS, chat, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
+import { AiError, PROVIDERS, chatAuto, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, rankModels, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
 import { LANGS, OPS, SCRIPT_RANGES, TONES, buildPrompt, hasMalayalam, type OpId } from '../../lib/ai/prompts';
 import { extractFile, stopOcr, type Extracted } from '../../lib/ai/files';
 import { secureAvailable } from '../../lib/ai/secrets';
@@ -62,7 +62,8 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
     setPrompt('');
     setBusy('Thinking…');
     try {
-      const out = await chat(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5 });
+      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5 });
+      if (switched) { setS({ ...s }); toast(`The AI model was updated automatically to ${switched}`); }
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: out.trim(), op: theOp }]);
     } catch (e) {
       const msg = e instanceof AiError ? e.message : 'Something went wrong. Please try again.';
@@ -225,8 +226,7 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
       if (!(e instanceof AiError) || (e.kind !== 'model' && e.kind !== 'limit')) return setState({ err: e instanceof AiError ? e.message : 'Test failed.' });
       let list: string[] = [];
       try { list = await listModels(draft, pid); } catch { /* ignore */ }
-      const pref = (m: string) => (/lite/i.test(m) ? 1 : 0) + (/preview|exp|thinking|image|tts|live|pro/i.test(m) ? 5 : 0) + (/flash|llama|instruct/i.test(m) ? 0 : 3);
-      const tries = list.filter((m) => m !== chosen).sort((a, b) => pref(a) - pref(b)).slice(0, 6);
+      const tries = rankModels(list, [chosen]).slice(0, 6);
       let found = '';
       for (const m of tries) { try { await testKey({ ...draft, models: { ...s.models, [pid]: m } }); found = m; break; } catch { /* next */ } }
       if (!found) return setState({ err: list.length ? 'Your key works, but none of the models I tried is open to it right now (free limits). Wait a minute and press Save & test again.' : e.message });
@@ -255,7 +255,7 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
 
       <div className="msx-ai-prov">
         {PROVIDERS.map((x) => (
-          <button key={x.id} type="button" className={pid === x.id ? 'on' : ''} onClick={() => { setPid(x.id); setState({}); }}>
+          <button key={x.id} type="button" className={pid === x.id ? 'on' : ''} onClick={() => { setPid(x.id); setState({}); if (s.keys[x.id] && s.provider !== x.id) update({ provider: x.id }); }}>
             <b>{x.name}{s.keys[x.id] ? ' ✓' : ''}</b><span>{x.tagline}</span>
           </button>
         ))}
@@ -308,7 +308,7 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
           {isConfigured(s) && <div className="msx-ai-row"><button type="button" className="msx-ai-btn" onClick={onDone}>Done</button></div>}
         </>
       )}
-      <p className="msx-ai-muted small">Active: {providerInfo(s.provider).name} · {modelOf(s)}</p>
+      <p className="msx-ai-muted small">{s.keys[pid] ? '' : `${p.name} has no key yet — add one above to use it. `}Now used for your requests: <b>{providerInfo(s.provider).name}</b> · {modelOf(s)}</p>
     </div>
   );
 }
