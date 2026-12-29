@@ -131,7 +131,7 @@ export interface ChatPart { text?: string; image?: { mime: string; base64: strin
 export interface ChatMsg { role: 'system' | 'user' | 'assistant'; parts: ChatPart[] }
 
 export class AiError extends Error {
-  constructor(message: string, readonly kind: 'key' | 'limit' | 'network' | 'model' | 'other' = 'other') { super(message); }
+  constructor(message: string, readonly kind: 'key' | 'limit' | 'network' | 'model' | 'other' = 'other', readonly silent = false) { super(message); }
 }
 
 function explain(status: number, body: string): AiError {
@@ -174,8 +174,10 @@ function desktopFetch(url: string, init: RequestInit, signal: AbortSignal): Prom
     void d.aiFetch!(id, url, String(init.method || 'GET'), headers, typeof init.body === 'string' ? init.body : undefined).then((r) => { if (r.error && !headed) finish(r.error); });
   });
 }
-const send = (url: string, init: RequestInit, signal: AbortSignal): Promise<Response> =>
-  desktop()?.aiFetch && desktop()?.onAi ? desktopFetch(url, init, signal) : fetch(url, { ...init, signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+export type Route = 'app' | 'page';
+export let lastRoute: Route = 'page';
+const send = (url: string, init: RequestInit, signal: AbortSignal, route: Route = 'app'): Promise<Response> =>
+  route === 'app' && desktop()?.aiFetch && desktop()?.onAi ? desktopFetch(url, init, signal) : fetch(url, { ...init, signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
 
 async function http(url: string, init: RequestInit): Promise<unknown> {
   const u = new URL(url);
@@ -198,16 +200,16 @@ async function http(url: string, init: RequestInit): Promise<unknown> {
  * Streaming request: the answer arrives piece by piece (so long Malayalam documents are not cut off by a timeout).
  * Gives up only if NOTHING arrives for a while (first piece: 150 s; afterwards 60 s).
  */
-async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => string, onText?: (soFar: string) => void, signal?: AbortSignal): Promise<string> {
+async function httpStreamOnce(url: string, init: RequestInit, pick: (j: unknown) => string, onText: ((soFar: string) => void) | undefined, signal: AbortSignal | undefined, route: Route, firstMs: number): Promise<string> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
   const ctl = new AbortController();
-  let timer = setTimeout(() => ctl.abort(), 150_000);
+  let timer = setTimeout(() => ctl.abort(), firstMs);
   const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 60_000); };
   if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   let out = '';
   try {
-    const r = await send(url, init, ctl.signal);
+    const r = await send(url, init, ctl.signal, route);
     if (!r.ok) throw explain(r.status, redact(await r.text()));
     if (!r.body) { out = pick(JSON.parse(await r.text())); return out; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
@@ -230,8 +232,25 @@ async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => 
     if (e instanceof AiError) throw e;
     if (signal?.aborted) throw new AiError('Stopped.', 'other');
     if (out) return out; // connection dropped late: keep what arrived
-    throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network');
+    throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network', true);
   } finally { clearTimeout(timer); }
+}
+
+/**
+ * In the Windows app a request is tried through the app first and, if nothing at all arrives, again through the page
+ * (some PCs / security programs only let one of the two routes through). The route that works is remembered.
+ */
+async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => string, onText?: (soFar: string) => void, signal?: AbortSignal): Promise<string> {
+  const both = !!(desktop()?.aiFetch && desktop()?.onAi);
+  const plan: Array<[Route, number]> = both
+    ? (lastRoute === 'page' ? [['page', 30_000], ['app', 30_000], ['page', 150_000]] : [['app', 30_000], ['page', 30_000], ['app', 150_000]])
+    : [['page', 150_000]];
+  let err: unknown;
+  for (const [route, ms] of plan) {
+    try { const out = await httpStreamOnce(url, init, pick, onText, signal, route, ms); lastRoute = route; return out; }
+    catch (e) { err = e; if (signal?.aborted || !(e instanceof AiError) || !e.silent) throw e; }
+  }
+  throw err;
 }
 
 const textOf = (m: ChatMsg) => m.parts.map((p) => p.text ?? '').join('\n');
@@ -321,9 +340,16 @@ export function rankModels(list: string[], exclude: string[] = []): string[] {
  * Like chat(), but if the saved model has been retired or renamed (a 404 "model" error) it looks up what the key can use now,
  * switches to a working one, remembers it, and retries — so a provider changing model names never breaks the panel.
  */
-export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void; signal?: AbortSignal } = {}): Promise<{ text: string; switched?: string }> {
+export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void; signal?: AbortSignal } = {}): Promise<{ text: string; switched?: string; via?: string }> {
   try { return { text: await chat(s, messages, opts) }; }
   catch (e) {
+    if (e instanceof AiError && e.kind === 'limit') { // free allowance used up: try another provider the person already set up
+      for (const o of PROVIDERS.filter((x) => x.id !== s.provider && s.keys[x.id])) {
+        try { return { text: await chat({ ...s, provider: o.id }, messages, opts), via: o.name }; }
+        catch (er) { if (!(er instanceof AiError) || er.kind !== 'limit' && er.kind !== 'model') throw er; }
+      }
+      throw e;
+    }
     if (!(e instanceof AiError) || e.kind !== 'model') throw e;
     const tried = [modelOf(s)];
     for (const m of rankModels(await listModels(s), tried).slice(0, 5)) {
@@ -359,7 +385,7 @@ export async function diagnose(s: AiSettings, say: (line: string) => void): Prom
   const ctl = new AbortController(); const kill = setTimeout(() => ctl.abort(), 60_000);
   try {
     const out = await chat(s, [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }], { maxTokens: 64, temperature: 0, signal: ctl.signal, onText: () => { if (!first) first = performance.now() - t1; } });
-    say(`✓ ${modelOf(s)} answered "${out.trim().slice(0, 20)}" — first word after ${(first / 1000).toFixed(1)} s, total ${((performance.now() - t1) / 1000).toFixed(1)} s.`);
+    say(`✓ (via ${lastRoute === 'app' ? 'the app' : 'the page'}) ${modelOf(s)} answered "${out.trim().slice(0, 20)}" — first word after ${(first / 1000).toFixed(1)} s, total ${((performance.now() - t1) / 1000).toFixed(1)} s.`);
   } catch (e) { say(`✗ ${modelOf(s)} gave no answer within ${((performance.now() - t1) / 1000).toFixed(0)} s: ${e instanceof AiError ? e.message : 'error'}`); }
   finally { clearTimeout(kill); }
 }

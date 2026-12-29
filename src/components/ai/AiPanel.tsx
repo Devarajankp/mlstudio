@@ -72,7 +72,8 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
     setBusy('Waiting for the AI…'); liveRef.current = '';
     const ctl = new AbortController(); ctlRef.current = ctl;
     try {
-      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5, signal: ctl.signal, onText: (t) => { liveRef.current = t; if (ticket === abort.current) { setLive(t); setBusy('Writing…'); } } });
+      const { text: out, switched, via } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5, signal: ctl.signal, onText: (t) => { liveRef.current = t; if (ticket === abort.current) { setLive(t); setBusy('Writing…'); } } });
+      if (via) toast(`${providerInfo(s.provider).name} free limit reached — answered by ${via} instead`);
       if (switched) { setS({ ...s }); toast(`The AI model was updated automatically to ${switched}`); }
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: out.trim(), op: theOp }]);
     } catch (e) {

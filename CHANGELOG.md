@@ -1,4 +1,7 @@
 # Changelog
+## 1.3.6 – 2026-12-29
+- AI: if the free allowance of the active provider is used up, the request is automatically answered by another provider you have already set up (Gemini → Groq → OpenRouter) and a message says so.
+- Windows app: if nothing arrives within 30 s through one route (the app itself or the page), the request is retried through the other route; the one that works is remembered. *Test connection* shows which route answered.
 ## 1.3.5 – 2026-12-29
 - Windows app: AI requests are now sent by the app itself instead of through the page (no browser CORS / preflight in the way). Only https to Gemini, Groq and OpenRouter is allowed; answers still stream in live.
 - AI settings: new **Test connection** button – shows step by step whether the key is accepted and how many seconds the model takes to send its first word, so a slow or blocked connection can be pinpointed.
