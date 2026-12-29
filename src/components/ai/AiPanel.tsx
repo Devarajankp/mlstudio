@@ -28,6 +28,7 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
   const [useDoc, setUseDoc] = useState(true);
   const [files, setFiles] = useState<Extracted[]>([]);
   const [busy, setBusy] = useState('');
+  const [live, setLive] = useState('');
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -62,14 +63,14 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
     setPrompt('');
     setBusy('Thinking…');
     try {
-      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5 });
+      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5, onText: (t) => { if (ticket === abort.current) { setLive(t); setBusy('Writing…'); } } });
       if (switched) { setS({ ...s }); toast(`The AI model was updated automatically to ${switched}`); }
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: out.trim(), op: theOp }]);
     } catch (e) {
       const msg = e instanceof AiError ? e.message : 'Something went wrong. Please try again.';
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: msg, error: true }]);
       if (e instanceof AiError && e.kind === 'key') setView('settings');
-    } finally { if (ticket === abort.current) setBusy(''); }
+    } finally { if (ticket === abort.current) { setBusy(''); setLive(''); } }
   }, [s, busy, op, prompt, useDoc, files, lang, tone, bubbles, editor, toast]);
 
   const attach = async (list: FileList | null) => {
@@ -123,10 +124,11 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
         ? <Setup s={s} setS={setS} update={update} secure={secure} first={!ready} onDone={() => setView('chat')} toast={toast} />
         : (
           <>
-            <div className="msx-ai-ops" role="toolbar" aria-label="What should the AI do?">
-              {OPS.map((o) => (
-                <button key={o.id} type="button" className={op === o.id ? 'on' : ''} title={o.hint} onClick={() => setOp(o.id)}>{o.icon} {o.label}</button>
-              ))}
+            <div className="msx-ai-ops">
+              <select value={op} onChange={(e) => setOp(e.target.value as OpId)} aria-label="What should the AI do?">
+                {OPS.map((o) => <option key={o.id} value={o.id}>{o.icon} {o.label}</option>)}
+              </select>
+              <span className="msx-ai-muted">{opInfo.hint}</span>
             </div>
             <div className="msx-ai-body">
               {!bubbles.length && (
@@ -157,6 +159,7 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
                   )}
                 </div>
               ))}
+              {live && <div className="msx-ai-b ai"><div className="msx-ai-ans" dangerouslySetInnerHTML={{ __html: mdToHtml(live) }} /></div>}
               {busy && <div className="msx-ai-busy"><Loader2 size={14} className="msx-ai-spin" /> {busy}</div>}
               <div ref={endRef} />
             </div>

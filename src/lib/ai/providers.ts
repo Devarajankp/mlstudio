@@ -159,9 +159,47 @@ async function http(url: string, init: RequestInit): Promise<unknown> {
   try { return JSON.parse(text); } catch { throw new AiError('The AI service sent an unreadable answer. Try again.'); }
 }
 
+/**
+ * Streaming request: the answer arrives piece by piece (so long Malayalam documents are not cut off by a timeout).
+ * Gives up only if NOTHING arrives for a while (first piece: 90 s because "thinking" models can take a moment; afterwards 40 s).
+ */
+async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => string, onText?: (soFar: string) => void): Promise<string> {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
+  const ctl = new AbortController();
+  let timer = setTimeout(() => ctl.abort(), 90_000);
+  const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 40_000); };
+  let out = '';
+  try {
+    const r = await fetch(url, { ...init, signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    if (!r.ok) throw explain(r.status, redact(await r.text()));
+    if (!r.body) { out = pick(JSON.parse(await r.text())); return out; }
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bump();
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        try { const piece = pick(JSON.parse(data)); if (piece) { out += piece; onText?.(out); } } catch { /* partial / keep-alive line */ }
+      }
+    }
+    return out;
+  } catch (e) {
+    if (e instanceof AiError) throw e;
+    if (out) return out; // connection dropped late: keep what arrived
+    throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network');
+  } finally { clearTimeout(timer); }
+}
+
 const textOf = (m: ChatMsg) => m.parts.map((p) => p.text ?? '').join('\n');
 
-export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number } = {}): Promise<string> {
+export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void } = {}): Promise<string> {
   const key = s.keys[s.provider];
   if (!key) throw new AiError('Add your API key in AI settings first.', 'key');
   const model = modelOf(s);
@@ -171,7 +209,7 @@ export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperatu
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: m.parts.map((p) => (p.image ? { inline_data: { mime_type: p.image.mime, data: p.image.base64 } } : { text: p.text ?? '' })),
     }));
-    const j = (await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    const out = await httpStream(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
@@ -179,9 +217,8 @@ export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperatu
         contents,
         generationConfig: { temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}) },
       }),
-    })) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>; promptFeedback?: { blockReason?: string } };
-    const out = j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-    if (!out) throw new AiError(j.promptFeedback?.blockReason ? 'The AI declined this text (safety filter). Try rewording your request.' : 'The AI sent an empty answer. Try again.');
+    }, (j) => ((j as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }).candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''), opts.onText);
+    if (!out) throw new AiError('The AI sent an empty answer (it may have declined, or the model is busy). Try again or reword your request.');
     return out;
   }
   // Groq and OpenRouter speak the same "OpenAI-style" format
@@ -191,12 +228,11 @@ export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperatu
     if (!imgs.length) return { role: m.role, content: textOf(m) };
     return { role: m.role, content: m.parts.map((p) => (p.image ? { type: 'image_url', image_url: { url: `data:${p.image.mime};base64,${p.image.base64}` } } : { type: 'text', text: p.text ?? '' })) };
   });
-  const j = (await http(`${base}/chat/completions`, {
+  const out = await httpStream(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(s.provider === 'openrouter' ? { 'X-Title': 'Malayalam Studio' } : {}) },
-    body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
-  })) as { choices?: Array<{ message?: { content?: string } }> };
-  const out = j.choices?.[0]?.message?.content ?? '';
+    body: JSON.stringify({ model, messages: msgs, stream: true, temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
+  }, (j) => (j as { choices?: Array<{ delta?: { content?: string } }> }).choices?.[0]?.delta?.content ?? '', opts.onText);
   if (!out) throw new AiError('The AI sent an empty answer. Try again or pick another model.');
   return out;
 }
@@ -232,7 +268,7 @@ export function rankModels(list: string[], exclude: string[] = []): string[] {
  * Like chat(), but if the saved model has been retired or renamed (a 404 "model" error) it looks up what the key can use now,
  * switches to a working one, remembers it, and retries — so a provider changing model names never breaks the panel.
  */
-export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number } = {}): Promise<{ text: string; switched?: string }> {
+export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void } = {}): Promise<{ text: string; switched?: string }> {
   try { return { text: await chat(s, messages, opts) }; }
   catch (e) {
     if (!(e instanceof AiError) || e.kind !== 'model') throw e;

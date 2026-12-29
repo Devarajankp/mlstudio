@@ -1,4 +1,7 @@
 # Changelog
+## 1.3.3 – 2026-12-29
+- AI: answers now **stream in live** as the AI writes them, so long Malayalam documents no longer end with "did not answer in time". The app only gives up if nothing at all arrives for 40 seconds (90 s for the first words).
+- AI panel: tidier on small screens – one *What should the AI do?* drop-down instead of a block of 16 buttons, narrower panel, and on screens under ~1150 px it slides over the page instead of squeezing the document.
 ## 1.3.2 – 2026-12-29
 - When you are online, the app checks for a new version after start-up and **pops up the update window** by itself (once per launch; *Later* closes it).
 - Windows app: fixed the screen/computer freezing during *Update now*. The global typing hooks are now switched off while the update downloads and installs (they share a thread with the downloader), progress updates are throttled and the download is a plain full download.
