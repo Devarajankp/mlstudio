@@ -405,9 +405,15 @@ ipcMain.handle('upd:download', async (e) => {
   try {
     const r = await u.checkForUpdates();
     if (!r || !r.updateInfo || !newer(r.updateInfo.version, app.getVersion())) { hooksOn(); return { error: 'You already have the latest version.' }; }
-    await u.downloadUpdate();
-    return { ok: true, version: r.updateInfo.version };
-  } catch (er) { log('upd:download', er); hooksOn(); return { error: 'The download did not finish. Check your internet connection and try again.' }; }
+    let lastErr;
+    for (let attempt = 1; attempt <= 3; attempt++) { // GitHub downloads sometimes drop; retry by itself
+      try { await u.downloadUpdate(); return { ok: true, version: r.updateInfo.version }; }
+      catch (er) { lastErr = er; log('upd:download attempt', attempt, er); await new Promise((res) => setTimeout(res, 1500 * attempt)); }
+    }
+    hooksOn();
+    const why = String((lastErr && lastErr.message) || lastErr || '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').slice(0, 140);
+    return { error: `The download did not finish after 3 tries. Check your internet connection and try again.${why ? ` (${why})` : ''}` };
+  } catch (er) { log('upd:download', er); hooksOn(); return { error: 'The update check failed. Check your internet connection and try again.' }; }
 });
 ipcMain.handle('upd:install', (e) => {
   const u = fromMain(e) && nativeUpdater();

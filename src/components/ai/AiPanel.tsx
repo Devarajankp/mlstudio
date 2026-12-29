@@ -29,12 +29,20 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
   const [files, setFiles] = useState<Extracted[]>([]);
   const [busy, setBusy] = useState('');
   const [live, setLive] = useState('');
+  const [secs, setSecs] = useState(0);
+  const ctlRef = useRef<AbortController | null>(null);
+  const liveRef = useRef('');
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const abort = useRef(0);
 
   useEffect(() => { void loadAi().then(setS); void secureAvailable().then(setSecure); return () => { void stopOcr(); }; }, []);
+  useEffect(() => { // seconds counter while the AI works
+    if (!busy) { setSecs(0); return; }
+    const t0 = Date.now(); const iv = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(iv);
+  }, [!!busy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [bubbles, busy]);
 
   const update = (patch: Partial<AiSettings>) => setS((cur) => { if (!cur) return cur; const n = { ...cur, ...patch }; saveAi(n); return n; });
@@ -61,12 +69,14 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
     const ticket = ++abort.current;
     setBubbles((b) => [...b, { id: uid++, role: 'user', text: `${info.icon} ${info.label}${instruction.trim() ? ` — ${instruction.trim()}` : ''}${sel ? '  (selected text)' : ''}` }]);
     setPrompt('');
-    setBusy('Thinking…');
+    setBusy('Waiting for the AI…'); liveRef.current = '';
+    const ctl = new AbortController(); ctlRef.current = ctl;
     try {
-      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5, onText: (t) => { if (ticket === abort.current) { setLive(t); setBusy('Writing…'); } } });
+      const { text: out, switched } = await chatAuto(s, [{ role: 'system', parts: [{ text: system }] }, ...history, { role: 'user', parts: [{ text: user }, ...images] }], { temperature: theOp === 'grammar' ? 0.1 : 0.5, signal: ctl.signal, onText: (t) => { liveRef.current = t; if (ticket === abort.current) { setLive(t); setBusy('Writing…'); } } });
       if (switched) { setS({ ...s }); toast(`The AI model was updated automatically to ${switched}`); }
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: out.trim(), op: theOp }]);
     } catch (e) {
+      if (ctl.signal.aborted) { if (liveRef.current.trim()) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: liveRef.current.trim(), op: theOp }]); toast('Stopped'); return; }
       const msg = e instanceof AiError ? e.message : 'Something went wrong. Please try again.';
       if (ticket === abort.current) setBubbles((b) => [...b, { id: uid++, role: 'ai', text: msg, error: true }]);
       if (e instanceof AiError && e.kind === 'key') setView('settings');
@@ -160,7 +170,13 @@ export function AiPanel({ editor, onClose, toast, openFonts }: Props) {
                 </div>
               ))}
               {live && <div className="msx-ai-b ai"><div className="msx-ai-ans" dangerouslySetInnerHTML={{ __html: mdToHtml(live) }} /></div>}
-              {busy && <div className="msx-ai-busy"><Loader2 size={14} className="msx-ai-spin" /> {busy}</div>}
+              {busy && (
+                <div className="msx-ai-busy" role="status">
+                  <div className="msx-ai-busyrow"><Loader2 size={14} className="msx-ai-spin" /> <b>{busy}</b> <span className="msx-ai-spacer" /><span>{secs} s</span><button type="button" className="msx-ai-link" onClick={() => ctlRef.current?.abort()}>Stop</button></div>
+                  <div className="msx-ai-prog" aria-hidden="true"><i /></div>
+                  <small>{live ? `${live.trim().split(/\s+/).filter(Boolean).length} words so far — the answer is being written live.` : secs < 20 ? 'Sending your request…' : 'Still waiting. Long documents can take up to a minute or two; you can press Stop any time.'}</small>
+                </div>
+              )}
               <div ref={endRef} />
             </div>
 

@@ -1,4 +1,8 @@
 # Changelog
+## 1.3.4 – 2026-12-29
+- AI: new Gemini models "think" for a long time before writing the first word, which made long Malayalam documents time out. The app now asks Gemini for little or no thinking (and falls back automatically if a model refuses that setting), and waits up to 150 s for the first word, then 60 s between pieces.
+- AI: a **progress area** while it works – seconds counter, moving bar, live word count while the answer is being written, a hint when it is slow, and a **Stop** button (keeps what was written so far).
+- Update window made much lighter (no blur, no heavy animations) – on older PCs the blur and animations could make the whole screen feel frozen. The download now retries 3 times by itself and shows the reason if it still fails.
 ## 1.3.3 – 2026-12-29
 - AI: answers now **stream in live** as the AI writes them, so long Malayalam documents no longer end with "did not answer in time". The app only gives up if nothing at all arrives for 40 seconds (90 s for the first words).
 - AI panel: tidier on small screens – one *What should the AI do?* drop-down instead of a block of 16 buttons, narrower panel, and on screens under ~1150 px it slides over the page instead of squeezing the document.

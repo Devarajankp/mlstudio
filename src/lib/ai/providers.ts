@@ -161,14 +161,15 @@ async function http(url: string, init: RequestInit): Promise<unknown> {
 
 /**
  * Streaming request: the answer arrives piece by piece (so long Malayalam documents are not cut off by a timeout).
- * Gives up only if NOTHING arrives for a while (first piece: 90 s because "thinking" models can take a moment; afterwards 40 s).
+ * Gives up only if NOTHING arrives for a while (first piece: 150 s; afterwards 60 s).
  */
-async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => string, onText?: (soFar: string) => void): Promise<string> {
+async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => string, onText?: (soFar: string) => void, signal?: AbortSignal): Promise<string> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
   const ctl = new AbortController();
-  let timer = setTimeout(() => ctl.abort(), 90_000);
-  const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 40_000); };
+  let timer = setTimeout(() => ctl.abort(), 150_000);
+  const bump = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 60_000); };
+  if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   let out = '';
   try {
     const r = await fetch(url, { ...init, signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
@@ -192,6 +193,7 @@ async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => 
     return out;
   } catch (e) {
     if (e instanceof AiError) throw e;
+    if (signal?.aborted) throw new AiError('Stopped.', 'other');
     if (out) return out; // connection dropped late: keep what arrived
     throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network');
   } finally { clearTimeout(timer); }
@@ -199,7 +201,7 @@ async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => 
 
 const textOf = (m: ChatMsg) => m.parts.map((p) => p.text ?? '').join('\n');
 
-export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void } = {}): Promise<string> {
+export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void; signal?: AbortSignal } = {}): Promise<string> {
   const key = s.keys[s.provider];
   if (!key) throw new AiError('Add your API key in AI settings first.', 'key');
   const model = modelOf(s);
@@ -209,15 +211,31 @@ export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperatu
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: m.parts.map((p) => (p.image ? { inline_data: { mime_type: p.image.mime, data: p.image.base64 } } : { text: p.text ?? '' })),
     }));
-    const out = await httpStream(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-        contents,
-        generationConfig: { temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}) },
-      }),
-    }, (j) => ((j as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }).candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''), opts.onText);
+    // "Thinking" models can spend a minute thinking before the first word. For writing tasks that only slows things down,
+    // so ask for little/no thinking. If a model rejects the setting, try the next option, and finally none.
+    const thinkingTries: Array<Record<string, unknown> | null> = /gemini-3/i.test(model) ? [{ thinkingLevel: 'low' }, null]
+      : /pro|gemma/i.test(model) ? [null]
+        : [{ thinkingBudget: 0 }, { thinkingLevel: 'low' }, null];
+    let out = '';
+    for (let i = 0; i < thinkingTries.length; i++) {
+      const th = thinkingTries[i];
+      try {
+        out = await httpStream(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({
+            ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+            contents,
+            generationConfig: { temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { maxOutputTokens: opts.maxTokens } : {}), ...(th ? { thinkingConfig: th } : {}) },
+          }),
+        }, (j) => ((j as { candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }).candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join(''), opts.onText, opts.signal);
+        break;
+      } catch (e) {
+        const last = i === thinkingTries.length - 1;
+        if (last || !(e instanceof AiError) || e.kind === 'key' || e.kind === 'limit' || e.kind === 'network' || e.kind === 'model' || opts.signal?.aborted) throw e;
+        // anything else (usually "400: this setting is not supported by this model") → next option
+      }
+    }
     if (!out) throw new AiError('The AI sent an empty answer (it may have declined, or the model is busy). Try again or reword your request.');
     return out;
   }
@@ -232,7 +250,7 @@ export async function chat(s: AiSettings, messages: ChatMsg[], opts: { temperatu
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(s.provider === 'openrouter' ? { 'X-Title': 'Malayalam Studio' } : {}) },
     body: JSON.stringify({ model, messages: msgs, stream: true, temperature: opts.temperature ?? 0.5, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) }),
-  }, (j) => (j as { choices?: Array<{ delta?: { content?: string } }> }).choices?.[0]?.delta?.content ?? '', opts.onText);
+  }, (j) => (j as { choices?: Array<{ delta?: { content?: string } }> }).choices?.[0]?.delta?.content ?? '', opts.onText, opts.signal);
   if (!out) throw new AiError('The AI sent an empty answer. Try again or pick another model.');
   return out;
 }
@@ -268,7 +286,7 @@ export function rankModels(list: string[], exclude: string[] = []): string[] {
  * Like chat(), but if the saved model has been retired or renamed (a 404 "model" error) it looks up what the key can use now,
  * switches to a working one, remembers it, and retries — so a provider changing model names never breaks the panel.
  */
-export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void } = {}): Promise<{ text: string; switched?: string }> {
+export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { temperature?: number; maxTokens?: number; onText?: (soFar: string) => void; signal?: AbortSignal } = {}): Promise<{ text: string; switched?: string }> {
   try { return { text: await chat(s, messages, opts) }; }
   catch (e) {
     if (!(e instanceof AiError) || e.kind !== 'model') throw e;
