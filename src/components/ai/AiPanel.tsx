@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { marked } from 'marked';
 import { Copy, FileUp, KeyRound, Loader2, Send, Settings, Sparkles, Trash2, X } from 'lucide-react';
-import { AiError, PROVIDERS, chatAuto, connect, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, rankModels, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
+import { AiError, PROVIDERS, chatAuto, connect, diagnose, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, rankModels, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
 import { LANGS, OPS, SCRIPT_RANGES, TONES, buildPrompt, hasMalayalam, type OpId } from '../../lib/ai/prompts';
 import { extractFile, stopOcr, type Extracted } from '../../lib/ai/files';
 import { secureAvailable } from '../../lib/ai/secrets';
@@ -227,6 +227,8 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
   const [show, setShow] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; err?: string }>({});
   const [models, setModels] = useState<string[]>([]);
+  const [diag, setDiag] = useState<string[] | null>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
   const p = providerInfo(pid);
   const has = !!s.keys[pid];
 
@@ -314,6 +316,8 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
             <button type="button" className="msx-ai-btn ghost" onClick={async () => { const n = { ...s }; await saveKey(n, pid, ''); setS({ ...n, keys: { ...n.keys } }); toast(`${p.name} key removed`); }}>Remove {p.name} key</button>
             <button type="button" className="msx-ai-btn danger" onClick={() => void forget()}>Remove all keys</button>
           </div>
+          <div className="msx-ai-row"><button type="button" className="msx-ai-btn ghost" disabled={diagBusy} onClick={() => { setDiag([]); setDiagBusy(true); void diagnose({ ...s, provider: pid }, (l) => setDiag((d) => [...(d ?? []), l])).finally(() => setDiagBusy(false)); }}>{diagBusy ? 'Testing…' : 'Test connection'}</button></div>
+          {diag && <pre className="msx-ai-diag">{diag.join('\n')}</pre>}
           {isConfigured(s) && <div className="msx-ai-row"><button type="button" className="msx-ai-btn" onClick={onDone}>Done</button></div>}
         </>
       )}

@@ -60,3 +60,4 @@
 .msx-ai-prog i { display: block; width: 35%; height: 100%; border-radius: 5px; background: var(--msx-accent); animation: msx-ai-slide 1.3s ease-in-out infinite; }
 @keyframes msx-ai-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .msx-ai-prog i { animation: none; width: 100%; opacity: .5; } }
+.msx-ai-diag { white-space: pre-wrap; font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--msx-ribbon); border: 1px solid var(--msx-line); border-radius: 6px; padding: 7px 9px; margin: 0; }

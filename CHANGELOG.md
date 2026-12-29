@@ -1,4 +1,7 @@
 # Changelog
+## 1.3.5 – 2026-12-29
+- Windows app: AI requests are now sent by the app itself instead of through the page (no browser CORS / preflight in the way). Only https to Gemini, Groq and OpenRouter is allowed; answers still stream in live.
+- AI settings: new **Test connection** button – shows step by step whether the key is accepted and how many seconds the model takes to send its first word, so a slow or blocked connection can be pinpointed.
 ## 1.3.4 – 2026-12-29
 - AI: new Gemini models "think" for a long time before writing the first word, which made long Malayalam documents time out. The app now asks Gemini for little or no thinking (and falls back automatically if a model refuses that setting), and waits up to 150 s for the first word, then 60 s between pieces.
 - AI: a **progress area** while it works – seconds counter, moving bar, live word count while the answer is being written, a hint when it is slow, and a **Stop** button (keeps what was written so far).

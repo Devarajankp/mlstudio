@@ -2,6 +2,7 @@
  * AI providers – all three have a free tier and can be called straight from the user's own device with the user's own key.
  * The key is stored only on this device, encrypted (see secrets.ts), and is sent only to the provider the person chose.
  */
+import { desktop } from '../app';
 import { getSecret, setSecret, wipeSecrets } from './secrets';
 
 export type ProviderId = 'gemini' | 'groq' | 'openrouter';
@@ -142,6 +143,40 @@ function explain(status: number, body: string): AiError {
   return new AiError(`The AI service said no (${status}). ${body.slice(0, 160)}`, 'other');
 }
 
+/**
+ * One place that sends requests. In the Windows app they are sent by the app itself (main process); in the browser by fetch().
+ * Both give back a normal Response whose body can be read piece by piece.
+ */
+let jobId = 1;
+let aiBus: { off: () => void; jobs: Map<number, { head: (s: number) => void; chunk: (t: string) => void; end: (e: string) => void }> } | null = null;
+function desktopFetch(url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  const d = desktop()!;
+  if (!aiBus) {
+    const jobs = new Map<number, { head: (s: number) => void; chunk: (t: string) => void; end: (e: string) => void }>();
+    const off = d.onAi!((kind, id, payload) => { const j = jobs.get(id); if (!j) return; if (kind === 'head') j.head(Number(payload)); else if (kind === 'chunk') j.chunk(String(payload)); else j.end(String(payload)); });
+    aiBus = { off, jobs };
+  }
+  const bus = aiBus;
+  const id = jobId++;
+  const enc = new TextEncoder();
+  return new Promise<Response>((resolve, reject) => {
+    let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+    let headed = false;
+    const body = new ReadableStream<Uint8Array>({ start(c) { ctrl = c; } });
+    const finish = (err?: string) => { bus.jobs.delete(id); if (!headed) { reject(new Error(err || 'failed')); return; } if (err) ctrl.error(new Error(err)); else ctrl.close(); };
+    bus.jobs.set(id, {
+      head: (status) => { headed = true; resolve(new Response(body, { status })); },
+      chunk: (t) => { try { ctrl.enqueue(enc.encode(t)); } catch { /* closed */ } },
+      end: (err) => finish(err || undefined),
+    });
+    signal.addEventListener('abort', () => d.aiAbort!(id), { once: true });
+    const h = new Headers(init.headers); const headers: Record<string, string> = {}; h.forEach((v, k) => { headers[k] = v; });
+    void d.aiFetch!(id, url, String(init.method || 'GET'), headers, typeof init.body === 'string' ? init.body : undefined).then((r) => { if (r.error && !headed) finish(r.error); });
+  });
+}
+const send = (url: string, init: RequestInit, signal: AbortSignal): Promise<Response> =>
+  desktop()?.aiFetch && desktop()?.onAi ? desktopFetch(url, init, signal) : fetch(url, { ...init, signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+
 async function http(url: string, init: RequestInit): Promise<unknown> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
@@ -150,7 +185,7 @@ async function http(url: string, init: RequestInit): Promise<unknown> {
   const timer = setTimeout(() => ctl.abort(), 45_000); // never wait forever
   let text: string;
   try {
-    r = await fetch(url, { ...init, signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    r = await send(url, init, ctl.signal);
     text = await r.text();
   } catch (e) {
     throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network');
@@ -172,7 +207,7 @@ async function httpStream(url: string, init: RequestInit, pick: (j: unknown) => 
   if (signal) { if (signal.aborted) ctl.abort(); else signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
   let out = '';
   try {
-    const r = await fetch(url, { ...init, signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    const r = await send(url, init, ctl.signal);
     if (!r.ok) throw explain(r.status, redact(await r.text()));
     if (!r.body) { out = pick(JSON.parse(await r.text())); return out; }
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
@@ -312,4 +347,19 @@ export async function connect(s: AiSettings, provider: ProviderId): Promise<stri
   if (!list.length || list.includes(want)) return want;
   const best = rankModels(list)[0];
   return best || want;
+}
+
+/** Step-by-step connection check shown in AI settings, so a slow or blocked connection can be pinpointed. */
+export async function diagnose(s: AiSettings, say: (line: string) => void): Promise<void> {
+  const t0 = performance.now(); const sec = () => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  const via = desktop()?.aiFetch ? 'the app' : 'the browser';
+  say(`Sending requests through ${via}.`);
+  try { const l = await listModels(s); say(`✓ Key accepted, ${l.length} models available (${sec()}).`); } catch (e) { say(`✗ Key check failed (${sec()}): ${e instanceof AiError ? e.message : 'error'}`); return; }
+  const t1 = performance.now(); let first = 0;
+  const ctl = new AbortController(); const kill = setTimeout(() => ctl.abort(), 60_000);
+  try {
+    const out = await chat(s, [{ role: 'user', parts: [{ text: 'Reply with the single word: ok' }] }], { maxTokens: 64, temperature: 0, signal: ctl.signal, onText: () => { if (!first) first = performance.now() - t1; } });
+    say(`✓ ${modelOf(s)} answered "${out.trim().slice(0, 20)}" — first word after ${(first / 1000).toFixed(1)} s, total ${((performance.now() - t1) / 1000).toFixed(1)} s.`);
+  } catch (e) { say(`✗ ${modelOf(s)} gave no answer within ${((performance.now() - t1) / 1000).toFixed(0)} s: ${e instanceof AiError ? e.message : 'error'}`); }
+  finally { clearTimeout(kill); }
 }

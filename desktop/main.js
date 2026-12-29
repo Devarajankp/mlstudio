@@ -316,6 +316,27 @@ ipcMain.handle('secret:set', (e, name, value) => {
   else all[name] = safeStorage.encryptString(v).toString('base64');
   try { fs.writeFileSync(secretFile(), JSON.stringify(all), { mode: 0o600 }); return true; } catch (er) { log('secret write failed'); return false; }
 });
+/* ---- AI requests: sent from here (main process) so browser rules (CORS preflight etc.) cannot get in the way.
+   Only https to the three AI providers; the answer is streamed back piece by piece. ---- */
+const AI_HOSTS = new Set(['generativelanguage.googleapis.com', 'api.groq.com', 'openrouter.ai']);
+const aiJobs = new Map();
+ipcMain.handle('ai:fetch', async (e, id, url, method, headers, body) => {
+  if (!fromMain(e)) return { error: 'not allowed' };
+  let u; try { u = new URL(String(url)); } catch { return { error: 'bad url' }; }
+  if (u.protocol !== 'https:' || !AI_HOSTS.has(u.hostname)) return { error: 'blocked host' };
+  if (!['GET', 'POST'].includes(method)) return { error: 'bad method' };
+  const ctl = new AbortController(); aiJobs.set(id, ctl);
+  const send = (ch, p) => { try { if (!e.sender.isDestroyed()) e.sender.send(ch, id, p); } catch { /* window closed */ } };
+  try {
+    const r = await net.fetch(u.toString(), { method, headers, body: method === 'POST' ? body : undefined, signal: ctl.signal });
+    send('ai:head', r.status);
+    if (r.body) { const rd = r.body.getReader(); const dec = new TextDecoder(); for (;;) { const { done, value } = await rd.read(); if (done) break; send('ai:chunk', dec.decode(value, { stream: true })); } }
+    send('ai:end', '');
+    return { ok: true };
+  } catch (er) { send('ai:end', ctl.signal.aborted ? 'aborted' : String(er && er.message || er).replace(/https?:\/\/\S+/g, '').slice(0, 160)); return { error: 'failed' }; }
+  finally { aiJobs.delete(id); }
+});
+ipcMain.on('ai:abort', (e, id) => { if (fromMain(e)) { const c = aiJobs.get(id); if (c) c.abort(); } });
 ipcMain.handle('update:check', () => checkUpdate());
 
 /* ------------------------------------------------------------------ fonts */

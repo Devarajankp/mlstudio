@@ -21,6 +21,10 @@ export interface DesktopBridge {
   /** put a downloaded font into Windows for the current user */
   /** API keys: encrypted by Windows (safeStorage); only the main window can use these */
   /** one-click self-update of the installed Windows app */
+  /** AI requests sent by the app itself (no browser CORS rules) */
+  aiFetch?(id: number, url: string, method: string, headers: Record<string, string>, body?: string): Promise<{ ok?: boolean; error?: string }>;
+  aiAbort?(id: number): void;
+  onAi?(cb: (kind: 'head' | 'chunk' | 'end', id: number, payload: string | number) => void): () => void;
   updSupport?(): Promise<{ native: boolean; portable: boolean }>;
   updDownload?(): Promise<{ ok?: boolean; version?: string; error?: string }>;
   updInstall?(): Promise<boolean>;
