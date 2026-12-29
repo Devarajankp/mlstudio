@@ -370,6 +370,11 @@ async function shellUpdate() {
   } catch { /* offline */ }
   return '';
 }
+// The typing hooks run on this process's main thread: if that thread is busy, the keyboard and mouse of the WHOLE computer lag.
+// So they are switched off while an update downloads / installs and switched back on if the update fails.
+let hookArgs = null;
+const hooksOff = () => { try { win.removeHooks(); } catch { /* ignore */ } };
+const hooksOn = () => { try { if (hookArgs) win.installHooks(hookArgs); } catch (e) { log('hooks back on failed', e); } };
 /* ---- one-click self-update of the installed app (electron-updater, free: files come from the GitHub release) ---- */
 const isPortable = !!process.env.PORTABLE_EXECUTABLE_DIR;
 let nativeUpd; // undefined = not tried, null = not available
@@ -384,7 +389,9 @@ function nativeUpdater() {
     autoUpdater.autoDownload = false;
     autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.allowPrerelease = false;
-    autoUpdater.on('download-progress', (p) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('upd:progress', { percent: p.percent, perSecond: p.bytesPerSecond, done: p.transferred, total: p.total }); });
+    autoUpdater.disableDifferentialDownload = true; // plain full download: much less work for this thread
+    let lastSent = 0;
+    autoUpdater.on('download-progress', (p) => { const now = Date.now(); if (now - lastSent < 300 && p.percent < 99.9) return; lastSent = now; if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('upd:progress', { percent: p.percent, perSecond: p.bytesPerSecond, done: p.transferred, total: p.total }); });
     autoUpdater.on('error', (e) => log('updater', e));
     nativeUpd = autoUpdater;
   } catch (e) { log('updater unavailable', e); }
@@ -394,17 +401,19 @@ ipcMain.handle('upd:support', (e) => (fromMain(e) ? { native: !!nativeUpdater(),
 ipcMain.handle('upd:download', async (e) => {
   const u = fromMain(e) && nativeUpdater();
   if (!u) return { error: 'Self-update is not available in this copy of the app.' };
+  hooksOff();
   try {
     const r = await u.checkForUpdates();
-    if (!r || !r.updateInfo || !newer(r.updateInfo.version, app.getVersion())) return { error: 'You already have the latest version.' };
+    if (!r || !r.updateInfo || !newer(r.updateInfo.version, app.getVersion())) { hooksOn(); return { error: 'You already have the latest version.' }; }
     await u.downloadUpdate();
     return { ok: true, version: r.updateInfo.version };
-  } catch (er) { log('upd:download', er); return { error: 'The download did not finish. Check your internet connection and try again.' }; }
+  } catch (er) { log('upd:download', er); hooksOn(); return { error: 'The download did not finish. Check your internet connection and try again.' }; }
 });
 ipcMain.handle('upd:install', (e) => {
   const u = fromMain(e) && nativeUpdater();
   if (!u) return false;
   quitting = true;
+  hooksOff();
   setTimeout(() => { try { u.quitAndInstall(true, true); } catch (er) { log('install', er); } }, 1800); // lets the "installing" animation play
   return true;
 });
@@ -467,7 +476,8 @@ app.whenReady().then(() => {
   else if (app.getLoginItemSettings().openAtLogin) setStartup(true);
   if (!quiet) openStudio();
   try {
-    win.installHooks({ onKey: guard(onKey), onMouseDown: guard(() => { engine.reset(); resetManglish(); }) });
+    hookArgs = { onKey: guard(onKey), onMouseDown: guard(() => { engine.reset(); resetManglish(); }) };
+    win.installHooks(hookArgs);
     let fg = win.foreground();
     setInterval(guard(() => { const f = win.foreground(); if (f !== fg) { fg = f; engine.reset(); resetManglish(); } }), 250);
   } catch (e) { log('Typing hook unavailable', e); }

@@ -146,8 +146,15 @@ async function http(url: string, init: RequestInit): Promise<unknown> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || !ALLOWED_HOSTS.has(u.hostname)) throw new AiError('Blocked: keys are only sent to the AI provider you chose.');
   let r: Response;
-  try { r = await fetch(url, { ...init, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }); } catch { throw new AiError('Could not connect. Check your internet connection.', 'network'); }
-  const text = await r.text();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 45_000); // never wait forever
+  let text: string;
+  try {
+    r = await fetch(url, { ...init, signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+    text = await r.text();
+  } catch (e) {
+    throw new AiError(ctl.signal.aborted ? 'The AI service did not answer in time. Check your internet connection and try again.' : 'Could not connect. Check your internet connection (and that no firewall or antivirus blocks this app).', 'network');
+  } finally { clearTimeout(timer); }
   if (!r.ok) throw explain(r.status, redact(text));
   try { return JSON.parse(text); } catch { throw new AiError('The AI service sent an unreadable answer. Try again.'); }
 }
@@ -239,4 +246,16 @@ export async function chatAuto(s: AiSettings, messages: ChatMsg[], opts: { tempe
     }
     throw e;
   }
+}
+
+/**
+ * Check a key without spending any of the free allowance: ask the provider which models the key can use.
+ * Returns the model to use (the saved/default one if the key can use it, otherwise the best one it can).
+ */
+export async function connect(s: AiSettings, provider: ProviderId): Promise<string> {
+  const list = await listModels(s, provider); // a bad key fails here with a friendly message
+  const want = s.models[provider] || providerInfo(provider).defaultModel;
+  if (!list.length || list.includes(want)) return want;
+  const best = rankModels(list)[0];
+  return best || want;
 }

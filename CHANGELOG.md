@@ -1,4 +1,8 @@
 # Changelog
+## 1.3.2 – 2026-12-29
+- When you are online, the app checks for a new version after start-up and **pops up the update window** by itself (once per launch; *Later* closes it).
+- Windows app: fixed the screen/computer freezing during *Update now*. The global typing hooks are now switched off while the update downloads and installs (they share a thread with the downloader), progress updates are throttled and the download is a plain full download.
+- AI: *Save & test* no longer hangs. It now only asks the provider which models your key can use (this also picks a working model and uses none of your free allowance), and every AI request gives up with a clear message after 45 seconds instead of waiting forever.
 ## 1.3.1 – 2026-12-29
 - AI: if the AI company retires or renames a model, the app now finds a model your key can use, switches to it, remembers it and retries — nothing to fix by hand. The default Gemini model is now the self-updating `gemini-flash-latest`.
 - AI: choosing a provider you already added a key for now makes it the active one; the settings line says plainly which provider and model are used.

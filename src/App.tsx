@@ -4,6 +4,7 @@ import { useEditor } from '@tiptap/react';
 import { BookOpen, FileText, Info, Languages, Minus, Plus, Save, Sparkles, Square, Copy, X } from 'lucide-react';
 import { AiPanel } from './components/ai/AiPanel';
 import { UpdateDialog } from './components/UpdateDialog';
+import { setUpdaterOpen } from './lib/updates';
 import { checkForUpdate, getUpdate, subscribeUpdate } from './lib/updates';
 import { AppMenu } from './components/AppMenu';
 import { applyUi, loadUi, saveUi, type UiPrefs } from './lib/appearance';
@@ -173,7 +174,8 @@ export default function App() {
   useEffect(() => writeJson(SAVE_KEY, { fmt, opts: { ...saveOpts, pdf: { ...saveOpts.pdf, userPassword: '', ownerPassword: '' } } }), [fmt, saveOpts]);
   const update = useSyncExternalStore(subscribeUpdate, getUpdate);
   useEffect(() => {
-    const t = setTimeout(() => { void checkForUpdate(); }, 4000);
+    let popped = false; // offer the update window once per launch; "Later" closes it until the next launch
+    const t = setTimeout(() => { void checkForUpdate().then((u) => { if (u && !popped) { popped = true; setUpdaterOpen(true); } }); }, 4000);
     const iv = setInterval(() => { void checkForUpdate(); }, 6 * 3600 * 1000);
     return () => { clearTimeout(t); clearInterval(iv); };
   }, []);

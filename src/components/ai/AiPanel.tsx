@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { marked } from 'marked';
 import { Copy, FileUp, KeyRound, Loader2, Send, Settings, Sparkles, Trash2, X } from 'lucide-react';
-import { AiError, PROVIDERS, chatAuto, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, rankModels, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
+import { AiError, PROVIDERS, chatAuto, connect, forgetAllKeys, isConfigured, listModels, loadAi, modelOf, providerInfo, rankModels, saveAi, saveKey, testKey, type AiSettings, type ChatMsg, type ProviderId } from '../../lib/ai/providers';
 import { LANGS, OPS, SCRIPT_RANGES, TONES, buildPrompt, hasMalayalam, type OpId } from '../../lib/ai/prompts';
 import { extractFile, stopOcr, type Extracted } from '../../lib/ai/files';
 import { secureAvailable } from '../../lib/ai/secrets';
@@ -217,21 +217,11 @@ function Setup({ s, setS, update, secure, first, onDone, toast }: { s: AiSetting
   const saveAndTest = async () => {
     const clean = key.replace(/\s+/g, '');
     if (clean.length < 12) return setState({ err: 'That looks too short. Paste the whole key.' });
-    setState({ busy: true });
+    setState({ busy: true }); // checks the key by asking which models it can use (no allowance spent)
     const draft: AiSettings = { ...s, provider: pid, keys: { ...s.keys, [pid]: clean } };
     let chosen = s.models[pid] || p.defaultModel;
-    try { await testKey({ ...draft, models: { ...s.models, [pid]: chosen } }); }
-    catch (e) {
-      // The first model may not be open to this key (free plans differ). Look at what the key CAN use and try those.
-      if (!(e instanceof AiError) || (e.kind !== 'model' && e.kind !== 'limit')) return setState({ err: e instanceof AiError ? e.message : 'Test failed.' });
-      let list: string[] = [];
-      try { list = await listModels(draft, pid); } catch { /* ignore */ }
-      const tries = rankModels(list, [chosen]).slice(0, 6);
-      let found = '';
-      for (const m of tries) { try { await testKey({ ...draft, models: { ...s.models, [pid]: m } }); found = m; break; } catch { /* next */ } }
-      if (!found) return setState({ err: list.length ? 'Your key works, but none of the models I tried is open to it right now (free limits). Wait a minute and press Save & test again.' : e.message });
-      chosen = found;
-    }
+    try { chosen = await connect(draft, pid); }
+    catch (e) { return setState({ err: e instanceof AiError ? e.message : 'Test failed.' }); }
     s.models[pid] = chosen;
     const stored = await saveKey(s, pid, clean);
     if (!stored) return setState({ err: 'Could not store the key safely on this device, so it was NOT saved.' });
